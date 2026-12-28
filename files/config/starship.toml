@@ -70,7 +70,7 @@ format = " [](surface0)[ $symbol $branch ]($style)[](surface0)"
 
 [git_status]
 style = "bg:surface1 fg:amber bold"
-format = '([ [](surface1)[ $all_status$ahead_behind]($style)[](surface1)])'
+format = '( [](surface1)[ $all_status$ahead_behind]($style)[](surface1))'
 conflicted = "󰞇 "
 ahead = "⇡${count} "
 behind = "⇣${count} "
