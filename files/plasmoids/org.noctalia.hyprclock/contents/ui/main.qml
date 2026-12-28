@@ -24,15 +24,29 @@ PlasmoidItem {
                dayNames[d.getDay()] + ", " + d.getDate() + " " + monthNames[d.getMonth()];
     }
 
-    Timer {
-        interval: 15000
-        running: true
-        repeat: true
-        onTriggered: root.now = new Date()
+    function syncClock() {
+        var d = new Date();
+        root.now = d;
+        var msToNextMin = (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 150;
+        if (msToNextMin < 250) msToNextMin = 1000;
+        else if (msToNextMin > 60200) msToNextMin = 60000;
+        clockTimer.interval = msToNextMin;
+        clockTimer.restart();
     }
+
+    Timer {
+        id: clockTimer
+        interval: 1000
+        running: false
+        repeat: false
+        onTriggered: root.syncClock()
+    }
+
+    Component.onCompleted: syncClock()
 
     onExpandedChanged: {
         if (expanded) {
+            syncClock();
             viewYear = now.getFullYear();
             viewMonth = now.getMonth();
         }

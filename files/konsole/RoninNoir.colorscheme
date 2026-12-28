@@ -1,100 +1,100 @@
 [Background]
-Color=30,30,46
+Color=20,20,24
 
 [BackgroundFaint]
-Color=24,24,37
+Color=16,16,20
 
 [BackgroundIntense]
-Color=49,50,68
+Color=30,30,37
 
 [Color0]
-Color=69,71,90
+Color=42,42,51
 
 [Color0Faint]
-Color=49,50,68
+Color=30,30,37
 
 [Color0Intense]
-Color=88,91,112
+Color=92,92,107
 
 [Color1]
-Color=243,139,168
+Color=232,88,107
 
 [Color1Faint]
-Color=235,160,172
+Color=217,56,78
 
 [Color1Intense]
-Color=243,139,168
+Color=255,107,127
 
 [Color2]
-Color=166,227,161
+Color=158,206,158
 
 [Color2Faint]
-Color=148,226,213
+Color=136,184,136
 
 [Color2Intense]
-Color=166,227,161
+Color=181,224,181
 
 [Color3]
-Color=249,226,175
+Color=232,194,138
 
 [Color3Faint]
-Color=250,179,135
+Color=210,172,118
 
 [Color3Intense]
-Color=249,226,175
+Color=245,212,160
 
 [Color4]
-Color=137,180,250
+Color=154,168,199
 
 [Color4Faint]
-Color=116,199,236
+Color=132,146,177
 
 [Color4Intense]
-Color=137,180,250
+Color=180,194,224
 
 [Color5]
-Color=203,166,247
+Color=217,56,78
 
 [Color5Faint]
-Color=245,194,231
+Color=184,42,62
 
 [Color5Intense]
-Color=203,166,247
+Color=240,113,133
 
 [Color6]
-Color=148,226,213
+Color=148,184,184
 
 [Color6Faint]
-Color=137,220,235
+Color=126,162,162
 
 [Color6Intense]
-Color=148,226,213
+Color=176,212,212
 
 [Color7]
-Color=186,194,222
+Color=212,212,223
 
 [Color7Faint]
-Color=166,173,200
+Color=166,166,180
 
 [Color7Intense]
-Color=205,214,244
+Color=250,250,250
 
 [Foreground]
-Color=205,214,244
+Color=230,230,235
 
 [ForegroundFaint]
-Color=166,173,200
+Color=166,166,180
 
 [ForegroundIntense]
-Color=205,214,244
+Color=250,250,250
 
 [General]
 Anchor=0.5,0.5
 Blur=true
 ColorRandomization=false
-Description=Noctalia Mocha
+Description=Ronin Noir
 FillStyle=Tile
-Opacity=0.88
+Opacity=0.92
 Wallpaper=
 WallpaperFlipType=NoFlip
 WallpaperOpacity=1

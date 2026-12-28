@@ -1,7 +1,7 @@
 [Appearance]
 AntiAliasFonts=true
 BoldIntense=true
-ColorScheme=NoctaliaMocha
+ColorScheme=RoninNoir
 Font=JetBrainsMono Nerd Font,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 LineSpacing=1
 TerminalMargin=12
@@ -13,7 +13,7 @@ CursorShape=1
 
 [General]
 Command=/bin/fish
-Name=Noctalia
+Name=Ronin Noir
 Parent=FALLBACK/
 
 [Scrolling]

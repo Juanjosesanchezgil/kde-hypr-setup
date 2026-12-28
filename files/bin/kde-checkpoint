@@ -37,6 +37,11 @@ SHARE_ITEMS=(
   "konsole"
 )
 
+HOME_ITEMS=(
+  ".icons/RoninNoir-Crimson"
+  ".local/share/applications/toggle-tiling.desktop"
+)
+
 usage() {
   cat <<'EOF'
 Uso: kde-checkpoint <comando> [nombre]
@@ -81,7 +86,7 @@ cmd_save() {
     rm -rf "$dest"
   fi
 
-  mkdir -p "${dest}/config" "${dest}/share"
+  mkdir -p "${dest}/config" "${dest}/share" "${dest}/home"
   date --iso-8601=seconds > "${dest}/.timestamp"
 
   for item in "${CONFIG_ITEMS[@]}"; do
@@ -93,6 +98,13 @@ cmd_save() {
   for item in "${SHARE_ITEMS[@]}"; do
     if [[ -e "${HOME}/.local/share/${item}" ]]; then
       cp -a "${HOME}/.local/share/${item}" "${dest}/share/"
+    fi
+  done
+
+  for item in "${HOME_ITEMS[@]}"; do
+    if [[ -e "${HOME}/${item}" || -L "${HOME}/${item}" ]]; then
+      mkdir -p "${dest}/home/$(dirname "$item")"
+      cp -a "${HOME}/${item}" "${dest}/home/${item}"
     fi
   done
 
@@ -132,13 +144,25 @@ cmd_restore() {
   # Backup automático de seguridad antes de restaurar
   local safety="${BACKUP_ROOT}/.last-before-restore"
   rm -rf "$safety"
-  mkdir -p "${safety}/config" "${safety}/share"
+  mkdir -p "${safety}/config" "${safety}/share" "${safety}/home"
   for item in "${CONFIG_ITEMS[@]}"; do
     [[ -e "${HOME}/.config/${item}" ]] && cp -a "${HOME}/.config/${item}" "${safety}/config/"
   done
   for item in "${SHARE_ITEMS[@]}"; do
     [[ -e "${HOME}/.local/share/${item}" ]] && cp -a "${HOME}/.local/share/${item}" "${safety}/share/"
   done
+  for item in "${HOME_ITEMS[@]}"; do
+    if [[ -e "${HOME}/${item}" || -L "${HOME}/${item}" ]]; then
+      mkdir -p "${safety}/home/$(dirname "$item")"
+      cp -a "${HOME}/${item}" "${safety}/home/${item}"
+    fi
+  done
+
+  # Detener kglobalacceld antes de restaurar kglobalshortcutsrc para que no sobrescriba ni ignore los atajos
+  ensure_session_env
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop plasma-kglobalaccel.service >/dev/null 2>&1 || true
+  fi
 
   # Limpiar elementos rastreados actuales para no dejar residuos
   for item in "${CONFIG_ITEMS[@]}"; do
@@ -146,6 +170,9 @@ cmd_restore() {
   done
   for item in "${SHARE_ITEMS[@]}"; do
     rm -rf "${HOME}/.local/share/${item}"
+  done
+  for item in "${HOME_ITEMS[@]}"; do
+    rm -rf "${HOME}/${item}"
   done
 
   # Restaurar archivos del checkpoint
@@ -156,9 +183,15 @@ cmd_restore() {
   if [[ -d "${src}/share" ]] && [[ -n "$(ls -A "${src}/share" 2>/dev/null)" ]]; then
     cp -a "${src}/share/." "${HOME}/.local/share/"
   fi
+  if [[ -d "${src}/home" ]] && [[ -n "$(ls -A "${src}/home" 2>/dev/null)" ]]; then
+    cp -a "${src}/home/." "${HOME}/"
+  fi
 
   echo "Archivos restaurados desde '${name}'. Recargando KDE Plasma..."
-  ensure_session_env
+
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user start plasma-kglobalaccel.service >/dev/null 2>&1 || true
+  fi
 
   if command -v kbuildsycoca6 >/dev/null 2>&1; then
     kbuildsycoca6 --noincremental >/dev/null 2>&1 || true

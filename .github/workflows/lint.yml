@@ -1,0 +1,39 @@
+name: Lint & Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Bash syntax
+        run: |
+          bash -n install.sh files/bin/toggle-tiling files/bin/kde-checkpoint
+
+      - name: Run ShellCheck
+        run: |
+          shellcheck -S warning install.sh files/bin/toggle-tiling files/bin/kde-checkpoint
+
+      - name: Validate Plasma metadata JSON files
+        run: |
+          python3 - << 'PYEOF'
+          import glob, json, sys
+
+          files = sorted(glob.glob("files/**/metadata.json", recursive=True))
+          assert files, "No metadata.json files found"
+          for path in files:
+              with open(path, encoding="utf-8") as fh:
+                  data = json.load(fh)
+              plugin = data.get("KPlugin", {})
+              assert plugin.get("Id"), f"Missing KPlugin.Id in {path}"
+              if "plasmoids/" in path or "kwin-scripts/" in path:
+                  assert data.get("X-Plasma-API-Minimum-Version") == "6.0", (
+                      f"Expected Plasma 6.0 API in {path}"
+                  )
+              print(f"OK: {path} ({plugin['Id']})")
+          PYEOF

@@ -64,7 +64,7 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 ### Opciones útiles del instalador
 * `./install.sh --full` — Todo (software + tema) sin preguntar modo
 * `./install.sh --software-only` — Solo software y configuración de QEMU/UFW
-* `./install.sh --theme-only` — Solo tema y escritorio KDE
+* `./install.sh --theme-only` — Solo tema y escritorio KDE *(ejecútalo desde una sesión gráfica activa de Plasma para aplicar la barra y los atajos en vivo)*
 * `./install.sh --skip-packages` — Aplicar configuraciones sin ejecutar `pacman`/AUR/Flatpak
 * `./install.sh --skip-btrfs` — Omitir configuración y snapshots de Snapper
 
@@ -74,6 +74,7 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 ```bash
 ~/.local/bin/kde-checkpoint restore original
 ```
+> **Nota:** `kde-checkpoint` restaura la configuración de usuario (Plasma, KWin, atajos recargando `kglobalaccel`, Kitty/Fish/Konsole, cursor e iconos locales). Los cambios a nivel de sistema (`plasmalogin`, `Limine` y `/etc/sysctl.d/20-quiet-printk.conf`) conservan copias `.bak-original` y quedan además cubiertos por los snapshots Btrfs FIJOS de Snapper.
 
 ---
 
@@ -85,7 +86,7 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + Enter` / `Ctrl + Alt + T` | Abrir Kitty + Fish + Starship |
 | `Meta + B` | Abrir Brave *(si está instalado)* |
 | `Meta + E` | Abrir Dolphin |
-| `Meta + Q` / `Meta + C` | Cerrar ventana activa |
+| `Meta + Q` / `Meta + C` / `Alt + F4` | Cerrar ventana activa |
 | `Meta + F` | Maximizar / restaurar ventana |
 | `Meta + Shift + F` | Pantalla completa (Fullscreen) |
 | `Meta + M` | Minimizar ventana (`Alt + Tab` recupera) |
@@ -98,5 +99,5 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + Ctrl + Flechas` / `H J K L` | Redimensionar ventana en tiling |
 | `Meta + I` / `Meta + D` | Añadir / quitar ventanas en la columna izquierda (Tile) |
 | `Meta + 1..4` | Cambiar a escritorio 1..4 |
-| `Meta + Shift + 1..4` / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
+| `Meta + Shift + 1..4` *(teclado US)* / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
 | `Ctrl + Alt + 1` / `Ctrl + Alt + 2` | Tamaño de fuente en Kitty (`9.5` / `11.5`) |

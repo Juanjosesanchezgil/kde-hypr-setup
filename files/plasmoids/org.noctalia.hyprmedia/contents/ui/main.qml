@@ -73,11 +73,17 @@ PlasmoidItem {
                     }
                 }
 
+                property double lastWheelMs: 0
+
                 onWheel: function(wheel) {
                     if (!root.player || !root.player.canControl) return;
+                    var nowMs = Date.now();
+                    if (nowMs - lastWheelMs < 350) return;
                     if (wheel.angleDelta.y > 0 && root.player.canGoPrevious) {
+                        lastWheelMs = nowMs;
                         root.player.Previous();
                     } else if (wheel.angleDelta.y < 0 && root.player.canGoNext) {
+                        lastWheelMs = nowMs;
                         root.player.Next();
                     }
                 }
@@ -145,6 +151,7 @@ PlasmoidItem {
                     clip: true
 
                     Image {
+                        id: coverImage
                         anchors.fill: parent
                         source: root.artUrl
                         fillMode: Image.PreserveAspectCrop
@@ -153,7 +160,7 @@ PlasmoidItem {
 
                     PlasmaComponents.Label {
                         anchors.centerIn: parent
-                        visible: root.artUrl.length === 0
+                        visible: !coverImage.visible
                         text: ""
                         font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: 24

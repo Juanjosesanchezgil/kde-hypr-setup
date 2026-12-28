@@ -65,8 +65,9 @@ TARGET_USER="$(id -un)"
 BTRFS_ROOT_READY=false
 BTRFS_HOME_READY=false
 
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
 
 # ------------------------------------------------------------------------------
 # Detección automática de distribución (CachyOS vs otra distro basada en Arch)
@@ -505,6 +506,10 @@ install_github_appimage() {
     echo "    -> ${display_name} ya existe en ~/.local/bin; se omite descarga."
     return 0
   fi
+  if command -v shelly >/dev/null 2>&1 && shelly list appimage 2>/dev/null | grep -qiE "${desktop_slug}|${prefix_glob}"; then
+    echo "    -> ${display_name} ya está gestionado por Shelly; se omite descarga."
+    return 0
+  fi
 
   echo "    -> Buscando última release de ${display_name} (${repo})..."
   local dl_info dl_url asset_name
@@ -543,18 +548,20 @@ PYEOF
     return 0
   fi
 
-  local tmp_file="/tmp/${asset_name}"
+  local tmp_dir tmp_file
+  tmp_dir="$(mktemp -d)"
+  tmp_file="${tmp_dir}/${asset_name}"
   echo "    -> Descargando ${asset_name}..."
   if ! curl -fsSL -L "$dl_url" -o "$tmp_file"; then
     echo "    Aviso: falló la descarga de ${display_name}."
-    rm -f "$tmp_file"
+    rm -rf "$tmp_dir"
     return 0
   fi
   chmod +x "$tmp_file"
 
   if command -v shelly >/dev/null 2>&1; then
     if shelly install appimage "$tmp_file" --no-confirm >/dev/null 2>&1; then
-      rm -f "$tmp_file"
+      rm -rf "$tmp_dir"
       echo "    -> ${display_name} integrado con Shelly."
       return 0
     fi
@@ -563,12 +570,18 @@ PYEOF
   # Fallback portable sin Shelly: copiar a ~/.local/bin y crear .desktop
   local target_file="${HOME}/.local/bin/${asset_name}"
   mv -f "$tmp_file" "$target_file"
+  rm -rf "$tmp_dir"
   chmod +x "$target_file"
+
+  local exec_cmd="\"${target_file}\" %U"
+  if [[ -n "${extra_args// /}" ]]; then
+    exec_cmd="\"${target_file}\" ${extra_args% } %U"
+  fi
 
   cat <<EOF > "${HOME}/.local/share/applications/${desktop_slug}.desktop"
 [Desktop Entry]
 Name=${display_name}
-Exec="${target_file}" ${extra_args}%U
+Exec=${exec_cmd}
 Terminal=false
 Type=Application
 Categories=Utility;Game;
@@ -587,7 +600,7 @@ install_poe_appimages() {
 
   echo "==> [AppImages] Instalando herramientas de Path of Exile..."
   install_github_appimage "SnosMe/awakened-poe-trade" "Awakened PoE Trade" "awakened-poe-trade" "Awakened-PoE-Trade" ""
-  install_github_appimage "Kvan7/Exiled-Exchange-2" "Exiled Exchange 2" "exiled-exchange-2" "Exiled-Exchange-2" "--sandbox "
+  install_github_appimage "Kvan7/Exiled-Exchange-2" "Exiled Exchange 2" "exiled-exchange-2" "Exiled-Exchange-2" "--sandbox"
 }
 
 cleanup_duplicate_packages() {
@@ -849,7 +862,7 @@ PYEOF
   local limine_conf=""
   local esp_from_default=""
   if [[ -r /etc/default/limine ]]; then
-    esp_from_default="$(sed -n "s/^ESP_PATH=[\"']\?\([^\"']*\)[\"']\?/\1/p" /etc/default/limine | head -n 1)"
+    esp_from_default="$(sed -n 's/^[[:space:]]*ESP_PATH[[:space:]]*=[[:space:]]*//p' /etc/default/limine | head -n 1 | sed 's/[[:space:]]*#.*$//; s/^["'\'']//; s/["'\'']$//')"
   fi
 
   local search_roots=()
@@ -1158,7 +1171,17 @@ PYEOF
     echo "    Sin batería detectada: se omite la píldora de batería en la barra."
   fi
 
-  local panel_js="/tmp/kde_hypr_install_panel.js"
+  local has_plasma_session=false
+  if command -v qdbus6 >/dev/null 2>&1 && qdbus6 org.kde.plasmashell /PlasmaShell >/dev/null 2>&1; then
+    has_plasma_session=true
+  else
+    echo "    Aviso: no se detecta una sesión activa de KDE Plasma (org.kde.plasmashell no responde en D-Bus)."
+    echo "           Los archivos se han copiado, pero la barra y los atajos en vivo requieren ejecutar:"
+    echo "           ./install.sh --theme-only --skip-packages dentro de una sesión gráfica de Plasma."
+  fi
+
+  local panel_js
+  panel_js="$(mktemp /tmp/kde_hypr_install_panel.XXXXXX.js)"
   printf 'var hasBattery = %s;\n' "$has_battery" > "$panel_js"
   cat << 'EOF' >> "$panel_js"
 var allPanels = panels();
@@ -1217,7 +1240,9 @@ topBar.addWidget("org.noctalia.shortcuts");
 addGap(8);
 EOF
 
-  qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$panel_js")" >/dev/null 2>&1 || true
+  if [[ "$has_plasma_session" == "true" ]]; then
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$panel_js")" >/dev/null 2>&1 || true
+  fi
   rm -f "$panel_js"
 
   echo "==> [Tema 5/5] Registrando atajos de teclado estilo Hyprland en vivo..."
@@ -1272,6 +1297,7 @@ EOF
   set_foreign "['kwin', 'KrohnkiteSetMaster', 'KWin', 'Krohnkite: Set master']" "[318767108]"
   set_foreign "['kwin', 'KrohnkiteIncrease', 'KWin', 'Krohnkite: Increase']" "[268435529]"
   set_foreign "['kwin', 'KrohnkiteDecrease', 'KWin', 'Krohnkite: Decrease']" "[268435524]"
+  set_foreign "['kwin', 'KrohnkiteRotatePart', 'KWin', 'Krohnkite: Rotate Part']" "@ai []"
   set_foreign "['kwin', 'KrohnkiteRotate', 'KWin', 'Krohnkite: Rotate']" "[301989970]"
   set_foreign "['kwin', 'KrohnkiteMonocleLayout', 'KWin', 'Krohnkite: Monocle Layout']" "[301989965]"
   set_foreign "['kwin', 'KrohnkiteToggleFloat', 'KWin', 'Krohnkite: Toggle Float']" "[268435542]"
@@ -1293,8 +1319,8 @@ EOF
   set_foreign "['kwin', 'KrohnkiteShrinkHeight', 'KWin', 'Krohnkite: Shrink Height']" "[352321555, 335544395]"
   set_foreign "['kwin', 'KrohnkitegrowWidth', 'KWin', 'Krohnkite: Grow Width']" "[352321556, 335544396]"
 
-  # Ventanas
-  set_foreign "['kwin', 'Window Close', 'KWin', 'Cerrar la ventana']" "[268435537, 268435523, 150995003]"
+  # Ventanas (Meta+Q, Meta+C, Alt+F4)
+  set_foreign "['kwin', 'Window Close', 'KWin', 'Cerrar la ventana']" "[268435537, 268435523, 150994995]"
   set_foreign "['kwin', 'Window Fullscreen', 'KWin', 'Ventana en pantalla completa']" "@ai []"
   set_foreign "['kwin', 'Window Maximize', 'KWin', 'Maximizar la ventana']" "[268435526, 285212694]"
   set_foreign "['kwin', 'Window Fullscreen', 'KWin', 'Ventana en pantalla completa']" "[301989958]"

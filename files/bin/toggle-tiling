@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
 
 restore_window_borders() {
-  local tmp_js="/tmp/kwin_restore_borders.js"
+  local tmp_js
+  tmp_js="$(mktemp /tmp/kwin_restore_borders.XXXXXX.js)"
   cat <<'EOF' > "$tmp_js"
 for (const w of workspace.windowList()) {
     if (w.normalWindow) {
@@ -13,6 +15,7 @@ for (const w of workspace.windowList()) {
     }
 }
 EOF
+  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "restore_borders_once" >/dev/null 2>&1 || true
   local sid
   sid="$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$tmp_js" "restore_borders_once" 2>/dev/null || true)"
   if [[ -n "$sid" && "$sid" != "-1" ]]; then
@@ -33,7 +36,7 @@ if [[ "$CURRENT" == "true" ]]; then
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy ClickToFocus
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse false
   qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
-  qdbus6 org.kde.KWin /KWin reconfigure
+  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   # En modo normal (sin tiling), devolver Meta+Flechas al acoplado rápido de KWin (izquierda/derecha/arriba/abajo)
   set_foreign "['kwin', 'KrohnkiteFocusLeft', 'KWin', 'Krohnkite: Focus Left']" "[268435528]"
   set_foreign "['kwin', 'KrohnkiteFocusDown', 'KWin', 'Krohnkite: Focus Down']" "[268435530]"
@@ -61,7 +64,7 @@ else
   set_foreign "['kwin', 'KrohnkiteFocusDown', 'KWin', 'Krohnkite: Focus Down']" "[285212693, 268435530]"
   set_foreign "['kwin', 'KrohnkiteFocusUp', 'KWin', 'Krohnkite: Focus Up']" "[285212691, 268435531]"
   set_foreign "['kwin', 'KrohnkiteFocusRight', 'KWin', 'Krohnkite: Focus Right']" "[285212692, 268435532]"
-  qdbus6 org.kde.KWin /KWin reconfigure
+  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
   notify-send -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"
 fi

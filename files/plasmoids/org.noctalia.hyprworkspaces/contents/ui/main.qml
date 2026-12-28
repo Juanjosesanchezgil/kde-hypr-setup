@@ -39,12 +39,19 @@ PlasmoidItem {
         occupiedMap = map;
     }
 
+    Timer {
+        id: occupiedDebounce
+        interval: 80
+        repeat: false
+        onTriggered: root.refreshOccupied()
+    }
+
     Connections {
         target: allTasks
-        function onDataChanged() { root.refreshOccupied(); }
-        function onRowsInserted() { root.refreshOccupied(); }
-        function onRowsRemoved() { root.refreshOccupied(); }
-        function onModelReset() { root.refreshOccupied(); }
+        function onDataChanged() { occupiedDebounce.restart(); }
+        function onRowsInserted() { occupiedDebounce.restart(); }
+        function onRowsRemoved() { occupiedDebounce.restart(); }
+        function onModelReset() { occupiedDebounce.restart(); }
     }
 
     Component.onCompleted: refreshOccupied()

@@ -22,20 +22,25 @@ PlasmoidItem {
         return "";
     }
 
+    property var injectedTrayPill: null
+
     function styleSiblingSystemTray(startItem) {
         try {
             var p = startItem ? startItem.parent : null;
             for (var depth = 0; depth < 12 && p; depth++) {
                 var kids = p.children;
-                if (kids && kids.length >= 6) {
+                if (kids && kids.length >= 2) {
                     for (var i = 0; i < kids.length; i++) {
                         var c = kids[i];
                         if (!c) continue;
                         if (extractPluginId(c) === "org.kde.plasma.systemtray") {
                             for (var k = 0; k < c.children.length; k++) {
-                                if (c.children[k] && c.children[k].objectName === "roninTrayPill") return true;
+                                if (c.children[k] && c.children[k].objectName === "roninTrayPill") {
+                                    root.injectedTrayPill = c.children[k];
+                                    return true;
+                                }
                             }
-                            Qt.createQmlObject(
+                            root.injectedTrayPill = Qt.createQmlObject(
                                 'import QtQuick; Rectangle { objectName: "roninTrayPill"; anchors.fill: parent; anchors.topMargin: 3; anchors.bottomMargin: 3; anchors.leftMargin: -7; anchors.rightMargin: -7; z: -1; radius: 10; color: "#e616161b"; border.width: 1; border.color: "#bf34343f" }',
                                 c
                             );
@@ -47,6 +52,13 @@ PlasmoidItem {
             }
         } catch (e) {}
         return false;
+    }
+
+    Component.onDestruction: {
+        if (injectedTrayPill) {
+            try { injectedTrayPill.destroy(); } catch (e) {}
+            injectedTrayPill = null;
+        }
     }
 
     compactRepresentation: MouseArea {
@@ -116,7 +128,7 @@ PlasmoidItem {
                 items: [
                     { keys: "Meta + Q / C", desc: "Cerrar ventana activa" },
                     { keys: "Meta + V", desc: "Flotar / acoplar ventana activa" },
-                    { keys: "Meta + Alt + Flechas", desc: "Acoplar ventana izq / der / arriba / abajo" },
+                    { keys: "Meta + Alt + Flechas", desc: "Acoplar ventana (o Meta+Flechas sin tiling)" },
                     { keys: "Meta + F", desc: "Maximizar / restaurar ventana" },
                     { keys: "Meta + Shift + F", desc: "Pantalla completa (Fullscreen)" },
                     { keys: "Meta + M", desc: "Minimizar ventana activa (Alt+Tab recupera)" },
@@ -129,7 +141,7 @@ PlasmoidItem {
                     { keys: "Meta + T", desc: "Activar / desactivar tiling" },
                     { keys: "Meta + Shift + T", desc: "Volver al layout Tile" },
                     { keys: "Meta + Flechas / HJKL", desc: "Mover foco entre ventanas" },
-                    { keys: "Meta + Shift + Flechas", desc: "Mover o intercambiar ventana" },
+                    { keys: "Meta + Shift + Flechas / HJKL", desc: "Mover o intercambiar ventana" },
                     { keys: "Meta + Ctrl + Flechas / HJKL", desc: "Redimensionar ventana en mosaico" },
                     { keys: "Meta + Shift + Enter", desc: "Poner ventana como principal" },
                     { keys: "Meta + I / D", desc: "Más / menos ventanas en columna izquierda" },

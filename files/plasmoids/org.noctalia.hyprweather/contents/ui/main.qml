@@ -15,6 +15,12 @@ PlasmoidItem {
     property string iconGlyph: ""
     property string iconColor: "#9a9aa6"
     property bool loaded: false
+    property var cachedLat: null
+    property var cachedLon: null
+    property string cachedCity: ""
+    property double lastGeoMs: 0
+    property var activeLocReq: null
+    property var activeWeatherReq: null
 
     readonly property var shortDays: ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
 
@@ -47,7 +53,11 @@ PlasmoidItem {
     }
 
     function fetchWeatherFor(lat, lon, cityName) {
+        if (activeWeatherReq) {
+            try { activeWeatherReq.abort(); } catch (e) {}
+        }
         let req = new XMLHttpRequest();
+        activeWeatherReq = req;
         let url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat +
                   "&longitude=" + lon +
                   "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day" +
@@ -55,6 +65,7 @@ PlasmoidItem {
                   "&timezone=auto&forecast_days=5";
         req.onreadystatechange = function() {
             if (req.readyState !== XMLHttpRequest.DONE) return;
+            if (activeWeatherReq === req) activeWeatherReq = null;
             if (req.status === 200) {
                 try {
                     let data = JSON.parse(req.responseText);
@@ -92,24 +103,55 @@ PlasmoidItem {
                             });
                         }
                     }
-                } catch (e) {}
+                } catch (e) {
+                    if (!root.loaded) root.condText = "Error al leer datos";
+                }
+            } else if (req.status !== 0 && !root.loaded) {
+                root.condText = "Sin conexión al servicio";
             }
         };
         req.open("GET", url);
         req.send();
     }
 
-    function refreshWeather() {
+    function refreshWeather(forceGeo) {
+        let nowMs = Date.now();
+        let geoFresh = cachedLat !== null && cachedLon !== null && (nowMs - lastGeoMs) < 21600000;
+        if (!forceGeo && geoFresh) {
+            fetchWeatherFor(cachedLat, cachedLon, cachedCity);
+            return;
+        }
+        if (activeLocReq) {
+            try { activeLocReq.abort(); } catch (e) {}
+        }
         let req = new XMLHttpRequest();
+        activeLocReq = req;
         req.onreadystatechange = function() {
             if (req.readyState !== XMLHttpRequest.DONE) return;
+            if (activeLocReq === req) activeLocReq = null;
             if (req.status === 200) {
                 try {
                     let loc = JSON.parse(req.responseText);
-                    if (loc && loc.latitude !== undefined && loc.longitude !== undefined) {
-                        fetchWeatherFor(loc.latitude, loc.longitude, loc.city || "");
+                    if (loc && loc.success !== false && loc.latitude !== undefined && loc.longitude !== undefined) {
+                        root.cachedLat = loc.latitude;
+                        root.cachedLon = loc.longitude;
+                        root.cachedCity = loc.city || "";
+                        root.lastGeoMs = Date.now();
+                        fetchWeatherFor(loc.latitude, loc.longitude, root.cachedCity);
+                    } else if (root.cachedLat !== null && root.cachedLon !== null) {
+                        fetchWeatherFor(root.cachedLat, root.cachedLon, root.cachedCity);
+                    } else if (!root.loaded) {
+                        root.condText = "Ubicación no disponible";
                     }
-                } catch (e) {}
+                } catch (e) {
+                    if (!root.loaded) root.condText = "Error de geolocalización";
+                }
+            } else if (req.status !== 0) {
+                if (root.cachedLat !== null && root.cachedLon !== null) {
+                    fetchWeatherFor(root.cachedLat, root.cachedLon, root.cachedCity);
+                } else if (!root.loaded) {
+                    root.condText = "Sin conexión";
+                }
             }
         };
         req.open("GET", "https://ipwho.is/");
@@ -342,7 +384,7 @@ PlasmoidItem {
             PlasmaComponents.Button {
                 Layout.alignment: Qt.AlignRight
                 text: "Actualizar"
-                onClicked: root.refreshWeather()
+                onClicked: root.refreshWeather(true)
             }
         }
     }
