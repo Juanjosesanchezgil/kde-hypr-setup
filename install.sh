@@ -922,6 +922,16 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Plugins --key overviewEnabled true
   kwriteconfig6 --file kwinrc --group Tiling --key padding 10
 
+  # Desactivar esquinas activas (hot corners) para que no salte la Vista general al rozar con el ratón
+  kwriteconfig6 --file kwinrc --group Effect-overview --key BorderActivate 9
+  kwriteconfig6 --file kwinrc --group Effect-windowview --key BorderActivate 9
+  kwriteconfig6 --file kwinrc --group Effect-windowview --key BorderActivateAll 9
+  kwriteconfig6 --file kwinrc --group Effect-windowview --key BorderActivateClass 9
+  kwriteconfig6 --file kwinrc --group ElectricBorders --key TopLeft None
+  kwriteconfig6 --file kwinrc --group ElectricBorders --key TopRight None
+  kwriteconfig6 --file kwinrc --group ElectricBorders --key BottomLeft None
+  kwriteconfig6 --file kwinrc --group ElectricBorders --key BottomRight None
+
   # Better Blur DX (si quedó instalado); si no, mantener blur nativo de KWin
   if pacman -Qq kwin-effects-better-blur-dx >/dev/null 2>&1; then
     echo "    Configurando Better Blur DX (desenfoque forzado en Kitty/Dolphin/Konsole)..."
