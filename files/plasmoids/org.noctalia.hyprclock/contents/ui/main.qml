@@ -6,6 +6,9 @@ import org.kde.plasma.components as PlasmaComponents
 PlasmoidItem {
     id: root
 
+    toolTipMainText: ""
+    toolTipSubText: ""
+
     property date now: new Date()
     property int viewYear: now.getFullYear()
     property int viewMonth: now.getMonth()
