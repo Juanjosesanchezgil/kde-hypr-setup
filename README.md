@@ -93,6 +93,7 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + Shift + T` | Volver al layout Tile de Krohnkite |
 | `Meta + Flechas` / `H J K L` | Cambiar foco entre ventanas |
 | `Meta + Shift + Flechas` / `H J K L` | Mover / intercambiar ventana |
+| `Meta + Ctrl + Flechas` / `H J K L` | Redimensionar ventana en tiling |
 | `Meta + 1..4` | Cambiar a escritorio 1..4 |
 | `Meta + Shift + 1..4` / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
 | `Ctrl + Alt + 1` / `Ctrl + Alt + 2` | Tamaño de fuente en Kitty (`9.5` / `11.5`) |

@@ -128,6 +128,7 @@ PlasmoidItem {
                     { keys: "Meta + Shift + T", desc: "Volver al layout Tile" },
                     { keys: "Meta + Flechas / HJKL", desc: "Mover foco entre ventanas" },
                     { keys: "Meta + Shift + Flechas", desc: "Mover o intercambiar ventana" },
+                    { keys: "Meta + Ctrl + Flechas / HJKL", desc: "Redimensionar ventana en mosaico" },
                     { keys: "Meta + Shift + Enter", desc: "Poner ventana como principal" },
                     { keys: "Meta + \\", desc: "Cambiar layout (Tile, Espiral…)" }
                 ]

@@ -1243,6 +1243,12 @@ EOF
   for dir in Left Right Top Bottom; do
     set_foreign "['kwin', 'Window Quick Tile $dir', 'KWin', 'Window Quick Tile $dir']" "@ai []"
   done
+  for dir in Left Right; do
+    set_foreign "['kwin', 'Switch One Desktop to the $dir', 'KWin', 'Switch One Desktop to the $dir']" "@ai []"
+  done
+  for dir in Up Down; do
+    set_foreign "['kwin', 'Switch One Desktop $dir', 'KWin', 'Switch One Desktop $dir']" "@ai []"
+  done
   set_foreign "['kwin', 'Edit Tiles', 'KWin', 'Editar mosaicos']" "@ai []"
 
   # Krohnkite (Meta+Shift+T para Tile Layout; Meta+T queda libre para activar/desactivar Tiling)
@@ -1262,6 +1268,12 @@ EOF
   set_foreign "['kwin', 'KrohnkiteShiftDown', 'KWin', 'Krohnkite: Move Down/Next']" "[318767125, 301989962]"
   set_foreign "['kwin', 'KrohnkiteShiftUp', 'KWin', 'Krohnkite: Move Up/Prev']" "[318767123, 301989963]"
   set_foreign "['kwin', 'KrohnkiteShiftRight', 'KWin', 'Krohnkite: Move Right']" "[318767124, 301989964]"
+
+  # Redimensionar ventana en tiling (Meta+Ctrl+Flechas y Meta+Ctrl+HJKL)
+  set_foreign "['kwin', 'KrohnkiteShrinkWidth', 'KWin', 'Krohnkite: Shrink Width']" "[352321554, 335544392]"
+  set_foreign "['kwin', 'KrohnkiteGrowHeight', 'KWin', 'Krohnkite: Grow Height']" "[352321557, 335544394]"
+  set_foreign "['kwin', 'KrohnkiteShrinkHeight', 'KWin', 'Krohnkite: Shrink Height']" "[352321555, 335544395]"
+  set_foreign "['kwin', 'KrohnkitegrowWidth', 'KWin', 'Krohnkite: Grow Width']" "[352321556, 335544396]"
 
   # Ventanas
   set_foreign "['kwin', 'Window Close', 'KWin', 'Cerrar la ventana']" "[268435537, 268435523, 150995003]"
