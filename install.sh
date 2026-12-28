@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# Instalador portable: KDE Plasma 6 · Ronin Noir / Noctalia Mocha + Hyprland
+# Instalador portable: KDE Plasma 6 · Ronin Noir + Estética Hyprland
 # Compatible con CachyOS y otras distribuciones basadas en Arch Linux
 # Uso:
 #   ./install.sh [--full | --software-only | --theme-only]
@@ -878,7 +878,8 @@ PYEOF
       if [[ ! -f /etc/default/limine.bak-original ]]; then
         sudo cp -f /etc/default/limine /etc/default/limine.bak-original
       fi
-      sudo python3 - << 'PYEOF'
+      local limine_default_changed=""
+      limine_default_changed="$(sudo python3 - << 'PYEOF'
 import pathlib, re
 
 p = pathlib.Path("/etc/default/limine")
@@ -897,8 +898,10 @@ if missing:
     if text and not text.endswith("\n"):
         text += "\n"
     p.write_text(text + "# Arranque silencioso (kde-hypr-setup)\n" + line)
+    print("UPDATED")
 PYEOF
-      if command -v limine-update >/dev/null 2>&1; then
+      )"
+      if [[ "$limine_default_changed" == "UPDATED" ]] && command -v limine-update >/dev/null 2>&1; then
         sudo limine-update >/dev/null 2>&1 || true
       fi
     fi

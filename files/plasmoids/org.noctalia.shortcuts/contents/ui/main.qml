@@ -95,10 +95,10 @@ PlasmoidItem {
     }
 
     fullRepresentation: Item {
-        Layout.preferredWidth: 450
-        Layout.preferredHeight: 560
-        Layout.minimumWidth: 400
-        Layout.minimumHeight: 440
+        Layout.preferredWidth: 460
+        Layout.preferredHeight: 620
+        Layout.minimumWidth: 410
+        Layout.minimumHeight: 460
 
         readonly property var sections: [
             {

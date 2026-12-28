@@ -4,7 +4,7 @@ end
 
 fish_add_path ~/.local/bin
 
-# Prompt Starship estilo cápsulas Noctalia Mocha
+# Prompt Starship estilo cápsulas Ronin Noir
 if status is-interactive; and command -q starship
     starship init fish | source
 end

@@ -1,6 +1,6 @@
 # KDE Plasma 6 · Ronin Noir + Estética Hyprland (`kde-hypr-setup`)
 
-Paquete portable y autocontenido para replicar tu entorno completo (software y/o escritorio **KDE Plasma 6 Wayland** con estética **Hyprland + Ronin Noir / Noctalia Mocha**) en **CachyOS** u otras distribuciones basadas en **Arch Linux**.
+Paquete portable y autocontenido para replicar tu entorno completo (software y/o escritorio **KDE Plasma 6 Wayland** con estética **Hyprland + Ronin Noir**) en **CachyOS** u otras distribuciones basadas en **Arch Linux**.
 
 ## Detección automática y modos de instalación
 Al ejecutar `./install.sh`, el instalador:
@@ -23,7 +23,7 @@ Al ejecutar `./install.sh`, el instalador:
 * **Navegador y ofimática:** `brave-bin` (predeterminado + `Meta + B`), `onlyoffice-bin`.
 * **Desarrollo e IA:** `github-cli` (`gh`), `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`.
 * **Contraseñas y utilidades:** `chipass`, `flatpak` *(+ `shelly-flatpak-backend` en CachyOS)*, `fuse2`.
-* **Virtualización (QEMU/KVM):** `virt-manager`, `qemu-desktop`, `libvirt`, `edk2-ovmf` *(+ `dnsmasq` en Arch puro)*, habilita `libvirtd`, añade tu usuario al grupo `libvirt`, activa el autostart de la red NAT `default` (`virbr0`) y configura las **reglas portables en UFW** (DHCP 67, DNS 53 TCP/UDP y forwarding NAT sin fijar interfaz física para funcionar en Ethernet y Wi-Fi).
+* **Virtualización (QEMU/KVM):** `virt-manager` *(con lanzador `GDK_BACKEND=x11` para evitar cierres GTK3/SPICE en Wayland)*, `qemu-desktop`, `libvirt`, `edk2-ovmf` *(+ `dnsmasq` en Arch puro)*, habilita `libvirtd`, añade tu usuario al grupo `libvirt`, activa el autostart de la red NAT `default` (`virbr0`, omitiéndolo automáticamente si ya estás dentro de una VM en `192.168.122.0/24`) y configura las **reglas portables en UFW**.
 * **Gaming:**
   * En **CachyOS:** `cachyos-gaming-applications`.
   * En **otra distro Arch:** `steam`, `lutris`, `gamescope`, `mangohud`, `lib32-mangohud`, `goverlay` y `heroic-games-launcher-bin` *(más `git`, `base-devel`, `dolphin` y `btrfs-assistant`)*.
@@ -31,17 +31,18 @@ Al ejecutar `./install.sh`, el instalador:
   * **AppImages (descarga automática de última release de GitHub):** **Awakened PoE Trade** y **Exiled Exchange 2** (integrados con Shelly si está presente, o en `~/.local/bin` + `.desktop`).
 
 ### Escritorio y tema visual (modos Completo / Solo tema KDE)
-* **Barra superior de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
+* **Barra superior fija (sin saltos) de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
   * **Izquierda:** Workspaces `1 2 3 4` + Monitor Temperatura (`°C`) · CPU · RAM + **Música MPRIS auto-ocultable** *(solo aparece cuando hay reproducción activa, con controles en la píldora y popup con carátula)*
-  * **Centro:** Tiempo en tu ubicación (detección automática + popup) + Fecha y hora con calendario popup
-  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema *(con indicador de **Bloq Mayús** siempre visible)* + **leyenda interactiva de atajos (`⌨`)**
+  * **Centro:** Tiempo en tu ubicación *(popup con previsión de 5 días)* + Fecha y hora con calendario popup
+  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema *(con indicador de **Bloq Mayús** siempre visible junto a `cachy-update` y portapapeles/dispositivos en ocultos)* + **leyenda interactiva de atajos (`⌨`)**
 * **Efectos KWin estilo Hyprland:**
-  * **`KDE Rounded Corners`** (`kwin-effect-rounded-corners`): esquinas redondeadas de 10 px y **borde activo carmesí (`#d9384e`)** incluso en ventanas en mosaico sin barra de título.
-  * **`Better Blur DX`** (`kwin-effects-better-blur-dx`): desenfoque limpio con esquinas redondeadas forzado en Kitty, Dolphin y Konsole *(con fallback automático al blur nativo si no se instala)*.
-* **Tiling automático (`Krohnkite 0.9.9.2` incluido offline):** sin barras de título en mosaico, gaps de 12 px, `FocusFollowsMouse` al activar tiling y restauración con `Meta + T`.
+  * **`KDE Rounded Corners`** (`kwin-effect-rounded-corners`): esquinas redondeadas de 10 px y **borde activo carmesí (`#d9384e`, sin animación pesada)** incluso en ventanas en mosaico *(con recompilación automática desde AUR si cambia el ABI de KWin)*.
+  * **`Better Blur DX`** (`kwin-effects-better-blur-dx`): desenfoque limpio con esquinas de 10 px forzado solo en Kitty, Dolphin y Konsole *(con fallback automático al blur nativo si falla el ABI)*.
+  * **Esquinas activas (*hot corners*) desactivadas** para evitar abrir la Vista general por accidente al rozar con el ratón.
+* **Tiling automático (`Krohnkite 0.9.9.2` incluido offline y parcheado para descarga limpia):** sin barras de título en mosaico, gaps simétricos de 12 px, `FocusFollowsMouse` (50 ms) al activar tiling, overlays de PoE ignorados, y alternancia instantánea con `Meta + T` *(restaurando `Meta + Flechas` para acoplado rápido en modo normal)*.
 * **Buscador integrado (`KRunner` flotante):** `Meta + Espacio` / `Meta + R` / `Alt + Espacio`.
 * **Terminal (`Kitty` + `Fish` + `Starship`)** con perfiles de fuente rápidos (`Ctrl+Alt+1` = `9.5` para 14.6", `Ctrl+Alt+2` = `11.5` para 34").
-* **Tema visual completo:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo, **Plasma Login Manager** y **Limine** con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor unificado **`RoninNoir-Crimson`** *(Bibata oscuro recoloreado al carmesí `#d9384e`)*.
+* **Tema visual completo y arranque silencioso:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo *(sin controles multimedia)*, **Plasma Login Manager** y **Limine** *(fondo transparente a pantalla completa + arranque silencioso sin texto de consola)* con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor unificado **`RoninNoir-Crimson`** *(todos los cursores de redimensionado en carmesí `#d9384e`)*.
 * **Limpieza opcional de duplicados:** pregunta antes de desinstalar `alacritty`, `firefox`, `cachy-browser` o packs de iconos no usados (o usa `--clean-duplicates` / `--no-clean-duplicates`).
 
 ---
