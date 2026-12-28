@@ -413,8 +413,13 @@ configure_libvirt_and_ufw() {
   sudo usermod -aG libvirt "$TARGET_USER" || true
 
   # Activar y dejar en autostart la red NAT 'default' (virbr0 · 192.168.122.0/24)
+  # Si esta máquina YA tiene una IP en 192.168.122.0/24 (típico al probar dentro de una VM KVM),
+  # omitir iniciar 'default' para no provocar colisión de subred con la puerta de enlace del host.
   sleep 1
-  if sudo virsh net-info default >/dev/null 2>&1; then
+  if ip -4 -o addr show 2>/dev/null | awk '$2 != "virbr0" {print $4}' | grep -q '^192\.168\.122\.'; then
+    echo "    Aviso: esta máquina ya usa la subred 192.168.122.0/24 (VM anidada)."
+    echo "           Se omite activar la red 'default' de libvirt para evitar pérdida de red."
+  elif sudo virsh net-info default >/dev/null 2>&1; then
     sudo virsh net-autostart default >/dev/null 2>&1 || true
     sudo virsh net-start default >/dev/null 2>&1 || true
   fi
