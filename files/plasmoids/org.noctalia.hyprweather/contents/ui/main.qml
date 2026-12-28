@@ -15,9 +15,12 @@ PlasmoidItem {
     property string iconGlyph: ""
     property string iconColor: "#9a9aa6"
     property bool loaded: false
-    property var dailyForecast: []
 
     readonly property var shortDays: ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]
+
+    ListModel {
+        id: forecastModel
+    }
 
     toolTipMainText: city.length > 0 ? (city + " · " + tempText) : "Tiempo actual"
     toolTipSubText: condText
@@ -37,15 +40,15 @@ PlasmoidItem {
     function formatDayLabel(isoDate, idx) {
         if (idx === 0) return "Hoy";
         if (idx === 1) return "Mañana";
-        var parts = String(isoDate).split("-");
+        let parts = String(isoDate).split("-");
         if (parts.length !== 3) return String(isoDate);
-        var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+        let d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
         return shortDays[d.getDay()] + " " + d.getDate();
     }
 
     function fetchWeatherFor(lat, lon, cityName) {
-        var req = new XMLHttpRequest();
-        var url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat +
+        let req = new XMLHttpRequest();
+        let url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat +
                   "&longitude=" + lon +
                   "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day" +
                   "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
@@ -54,10 +57,10 @@ PlasmoidItem {
             if (req.readyState !== XMLHttpRequest.DONE) return;
             if (req.status === 200) {
                 try {
-                    var data = JSON.parse(req.responseText);
-                    var cur = data.current;
+                    let data = JSON.parse(req.responseText);
+                    let cur = data.current;
                     if (cur) {
-                        var w = mapWmo(Number(cur.weather_code), Number(cur.is_day) === 1);
+                        let w = mapWmo(Number(cur.weather_code), Number(cur.is_day) === 1);
                         root.city = cityName || root.city;
                         root.tempText = Math.round(Number(cur.temperature_2m)) + "°C";
                         root.feelsText = Math.round(Number(cur.apparent_temperature)) + "°C";
@@ -69,15 +72,16 @@ PlasmoidItem {
                         root.loaded = true;
                         retryTimer.stop();
                     }
-                    var daily = data.daily;
+                    let daily = data.daily;
                     if (daily && daily.time && daily.weather_code && daily.temperature_2m_max && daily.temperature_2m_min) {
-                        var list = [];
-                        for (var i = 0; i < daily.time.length; i++) {
-                            var dw = mapWmo(Number(daily.weather_code[i]), true);
-                            var rain = (daily.precipitation_probability_max && daily.precipitation_probability_max[i] !== null && daily.precipitation_probability_max[i] !== undefined)
+                        forecastModel.clear();
+                        let count = Math.min(5, daily.time.length);
+                        for (let i = 0; i < count; i++) {
+                            let dw = mapWmo(Number(daily.weather_code[i]), true);
+                            let rain = (daily.precipitation_probability_max && daily.precipitation_probability_max[i] !== null && daily.precipitation_probability_max[i] !== undefined)
                                 ? Math.round(Number(daily.precipitation_probability_max[i]))
                                 : 0;
-                            list.push({
+                            forecastModel.append({
                                 dayLabel: formatDayLabel(daily.time[i], i),
                                 icon: dw.icon,
                                 iconColor: dw.color,
@@ -87,7 +91,6 @@ PlasmoidItem {
                                 rainPct: rain
                             });
                         }
-                        root.dailyForecast = list;
                     }
                 } catch (e) {}
             }
@@ -97,12 +100,12 @@ PlasmoidItem {
     }
 
     function refreshWeather() {
-        var req = new XMLHttpRequest();
+        let req = new XMLHttpRequest();
         req.onreadystatechange = function() {
             if (req.readyState !== XMLHttpRequest.DONE) return;
             if (req.status === 200) {
                 try {
-                    var loc = JSON.parse(req.responseText);
+                    let loc = JSON.parse(req.responseText);
                     if (loc && loc.latitude !== undefined && loc.longitude !== undefined) {
                         fetchWeatherFor(loc.latitude, loc.longitude, loc.city || "");
                     }
@@ -177,8 +180,12 @@ PlasmoidItem {
     }
 
     fullRepresentation: Item {
-        Layout.preferredWidth: 300
-        Layout.preferredHeight: root.dailyForecast.length > 0 ? 378 : 195
+        Layout.minimumWidth: 315
+        Layout.preferredWidth: 315
+        Layout.minimumHeight: 425
+        Layout.preferredHeight: 425
+        implicitWidth: 315
+        implicitHeight: 425
 
         ColumnLayout {
             anchors.fill: parent
@@ -245,14 +252,12 @@ PlasmoidItem {
             }
 
             Rectangle {
-                visible: root.dailyForecast.length > 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
                 color: Qt.rgba(217/255, 56/255, 78/255, 0.30)
             }
 
             PlasmaComponents.Label {
-                visible: root.dailyForecast.length > 0
                 text: "Próximos días"
                 font.bold: true
                 font.pixelSize: 12
@@ -260,16 +265,25 @@ PlasmoidItem {
             }
 
             ColumnLayout {
-                visible: root.dailyForecast.length > 0
                 Layout.fillWidth: true
-                spacing: 4
+                Layout.fillHeight: true
+                spacing: 5
+
+                PlasmaComponents.Label {
+                    visible: forecastModel.count === 0
+                    text: "Cargando previsión…"
+                    font.pixelSize: 12
+                    color: "#7a7a88"
+                }
 
                 Repeater {
-                    model: root.dailyForecast
+                    model: forecastModel
 
                     delegate: Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 28
+                        Layout.minimumHeight: 30
+                        Layout.preferredHeight: 30
+                        implicitHeight: 30
                         radius: 6
                         color: index === 0
                             ? Qt.rgba(217/255, 56/255, 78/255, 0.14)
@@ -286,8 +300,8 @@ PlasmoidItem {
                             spacing: 6
 
                             PlasmaComponents.Label {
-                                Layout.preferredWidth: 58
-                                text: modelData.dayLabel
+                                Layout.preferredWidth: 62
+                                text: model.dayLabel
                                 font.bold: index === 0
                                 font.pixelSize: 12
                                 color: index === 0 ? "#fafafa" : "#d4d4df"
@@ -296,17 +310,17 @@ PlasmoidItem {
                             PlasmaComponents.Label {
                                 Layout.preferredWidth: 20
                                 horizontalAlignment: Text.AlignHCenter
-                                text: modelData.icon
+                                text: model.icon
                                 font.family: "JetBrainsMono Nerd Font"
                                 font.pixelSize: 13
-                                color: modelData.iconColor
+                                color: model.iconColor
                             }
 
                             PlasmaComponents.Label {
                                 Layout.fillWidth: true
-                                text: modelData.rainPct >= 20
-                                    ? (modelData.cond + " · " + modelData.rainPct + "%")
-                                    : modelData.cond
+                                text: model.rainPct >= 20
+                                    ? (model.cond + " · " + model.rainPct + "%")
+                                    : model.cond
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                                 font.pixelSize: 11
@@ -314,7 +328,7 @@ PlasmoidItem {
                             }
 
                             PlasmaComponents.Label {
-                                text: modelData.tMin + " / " + modelData.tMax
+                                text: model.tMin + " / " + model.tMax
                                 font.family: "JetBrainsMono Nerd Font"
                                 font.bold: true
                                 font.pixelSize: 12
@@ -327,7 +341,6 @@ PlasmoidItem {
 
             PlasmaComponents.Button {
                 Layout.alignment: Qt.AlignRight
-                Layout.topMargin: 2
                 text: "Actualizar"
                 onClicked: root.refreshWeather()
             }
