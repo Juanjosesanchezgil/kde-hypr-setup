@@ -253,7 +253,7 @@ Item {
 
         name: "KrohnkiteTileLayout";
         text: "Krohnkite: Tile Layout";
-        sequence: "Meta+T";
+        sequence: "Meta+Shift+T";
     }
     function getMonocleLayout() {
         return monocleLayout;

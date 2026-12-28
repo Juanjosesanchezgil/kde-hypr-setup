@@ -124,7 +124,8 @@ PlasmoidItem {
             {
                 title: "Tiling automático (Krohnkite)",
                 items: [
-                    { keys: "Meta + Shift + T / V", desc: "Activar / desactivar tiling" },
+                    { keys: "Meta + T", desc: "Activar / desactivar tiling" },
+                    { keys: "Meta + Shift + T", desc: "Volver al layout Tile" },
                     { keys: "Meta + Flechas / HJKL", desc: "Mover foco entre ventanas" },
                     { keys: "Meta + Shift + Flechas", desc: "Mover o intercambiar ventana" },
                     { keys: "Meta + Shift + Enter", desc: "Poner ventana como principal" },

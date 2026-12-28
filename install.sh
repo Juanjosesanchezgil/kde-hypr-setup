@@ -708,7 +708,7 @@ if dst.exists():
     shutil.rmtree(dst)
 (dst / "cursors").mkdir(parents=True, exist_ok=True)
 
-def recolor_xcursor(data: bytes) -> bytes:
+def recolor_xcursor(data: bytes, force_crimson_fill: bool) -> bytes:
     if len(data) < 16 or data[:4] != b"Xcur":
         return data
     buf = bytearray(data)
@@ -729,9 +729,10 @@ def recolor_xcursor(data: bytes) -> bytes:
             gf = min(1.0, g * inv_a)
             bf = min(1.0, b * inv_a)
             delta = max(rf, gf, bf) - min(rf, gf, bf)
+            lum = 0.299 * rf + 0.587 * gf + 0.114 * bf
             if delta > 0.05:
-                lum = 0.299 * rf + 0.587 * gf + 0.114 * bf
-                shade = 0.70 + 0.45 * lum
+                # Cualquier píxel de color (los 5 colores de Bibata / acentos) -> carmesí uniforme #d9384e
+                shade = 0.85 + 0.22 * lum
                 tr = min(255.0, 217.0 * shade)
                 tg = min(255.0, 56.0 * shade)
                 tb = min(255.0, 78.0 * shade)
@@ -743,14 +744,43 @@ def recolor_xcursor(data: bytes) -> bytes:
                 buf[off] = int(nb * af + 0.5)
                 buf[off + 1] = int(ng * af + 0.5)
                 buf[off + 2] = int(nr * af + 0.5)
+            elif force_crimson_fill and a >= 140 and lum < 0.65:
+                # En cursores de redimensionado con relleno oscuro neutro (bordes rectos),
+                # teñir también el cuerpo oscuro al mismo carmesí #d9384e preservando el borde blanco
+                blend = 1.0 if lum <= 0.35 else (0.65 - lum) / 0.30
+                tr, tg, tb = 217.0, 56.0, 78.0
+                nr = rf * 255.0 * (1.0 - blend) + tr * blend
+                ng = gf * 255.0 * (1.0 - blend) + tg * blend
+                nb = bf * 255.0 * (1.0 - blend) + tb * blend
+                af = a / 255.0
+                buf[off] = int(nb * af + 0.5)
+                buf[off + 1] = int(ng * af + 0.5)
+                buf[off + 2] = int(nr * af + 0.5)
     return bytes(buf)
+
+resize_tokens = (
+    "resize", "double_arrow", "size_hor", "size_ver", "size_bdiag", "size_fdiag",
+    "size_all", "_side", "_corner", "fleur", "all-scroll", "split_h", "split_v",
+)
+aliases = {}
+for entry in (src / "cursors").iterdir():
+    if entry.is_symlink():
+        try:
+            target = entry.resolve().name
+        except Exception:
+            target = os.readlink(entry)
+        aliases.setdefault(target, set()).add(entry.name.lower())
+    elif entry.is_file():
+        aliases.setdefault(entry.name, set()).add(entry.name.lower())
 
 for entry in (src / "cursors").iterdir():
     out = dst / "cursors" / entry.name
     if entry.is_symlink():
         os.symlink(os.readlink(entry), out)
     elif entry.is_file():
-        out.write_bytes(recolor_xcursor(entry.read_bytes()))
+        names = aliases.get(entry.name, {entry.name.lower()})
+        is_resize = any(tok in nm for nm in names for tok in resize_tokens)
+        out.write_bytes(recolor_xcursor(entry.read_bytes(), is_resize))
 
 (dst / "index.theme").write_text(
     "[Icon Theme]\n"
@@ -1209,8 +1239,10 @@ EOF
   for dir in Left Right Top Bottom; do
     set_foreign "['kwin', 'Window Quick Tile $dir', 'KWin', 'Window Quick Tile $dir']" "@ai []"
   done
+  set_foreign "['kwin', 'Edit Tiles', 'KWin', 'Editar mosaicos']" "@ai []"
 
-  # Krohnkite
+  # Krohnkite (Meta+Shift+T para Tile Layout; Meta+T queda libre para activar/desactivar Tiling)
+  set_foreign "['kwin', 'KrohnkiteTileLayout', 'KWin', 'Krohnkite: Tile Layout']" "[301989972]"
   set_foreign "['kwin', 'KrohnkiteSetMaster', 'KWin', 'Krohnkite: Set master']" "[318767108]"
   set_foreign "['kwin', 'KrohnkiteRotate', 'KWin', 'Krohnkite: Rotate']" "[301989970]"
   set_foreign "['kwin', 'KrohnkiteMonocleLayout', 'KWin', 'Krohnkite: Monocle Layout']" "[301989965]"
@@ -1244,10 +1276,10 @@ EOF
   set_foreign "['kwin', 'Window to Desktop 3', 'KWin', 'Ventana al escritorio 3']" "[268435491, 335544371]"
   set_foreign "['kwin', 'Window to Desktop 4', 'KWin', 'Ventana al escritorio 4']" "[268435492, 335544372]"
 
-  # Apps
+  # Apps (Meta+T para alternar Tiling más rápido sin Shift)
   register_desktop_shortcut "kitty.desktop" "kitty" "[285212676, 201326676]"
   set_foreign "['org.kde.krunner.desktop', '_launch', 'KRunner', 'KRunner']" "[268435488, 268435538, 134217760]"
-  register_desktop_shortcut "toggle-tiling.desktop" "Alternar Tiling (Krohnkite)" "[301989972]"
+  register_desktop_shortcut "toggle-tiling.desktop" "Alternar Tiling (Krohnkite)" "[268435540]"
   if [[ -f /usr/share/applications/brave-browser.desktop ]]; then
     register_desktop_shortcut "brave-browser.desktop" "Brave Web Browser" "[268435522]"
     xdg-settings set default-web-browser brave-browser.desktop >/dev/null 2>&1 || true
@@ -1300,7 +1332,7 @@ fi
 if [[ "$INSTALL_THEME" == "true" ]]; then
   echo " - Pulsa Meta + Espacio para el buscador flotante (KRunner)"
   echo " - Pulsa Meta + Enter para Kitty + Fish + Starship"
-  echo " - Pulsa Meta + Shift + T para activar/desactivar Tiling"
+  echo " - Pulsa Meta + T para activar/desactivar Tiling (Meta + Shift + T = Tile Layout)"
   echo " - Haz clic en el icono de teclado (⌨) de la barra para ver atajos"
   echo " - Si quieres revertir KDE: kde-checkpoint restore original"
 fi

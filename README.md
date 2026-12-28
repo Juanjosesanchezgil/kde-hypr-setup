@@ -38,7 +38,7 @@ Al ejecutar `./install.sh`, el instalador:
 * **Efectos KWin estilo Hyprland:**
   * **`KDE Rounded Corners`** (`kwin-effect-rounded-corners`): esquinas redondeadas de 10 px y **borde activo carmesí (`#d9384e`)** incluso en ventanas en mosaico sin barra de título.
   * **`Better Blur DX`** (`kwin-effects-better-blur-dx`): desenfoque limpio con esquinas redondeadas forzado en Kitty, Dolphin y Konsole *(con fallback automático al blur nativo si no se instala)*.
-* **Tiling automático (`Krohnkite 0.9.9.2` incluido offline):** sin barras de título en mosaico, gaps de 12 px, `FocusFollowsMouse` al activar tiling y restauración con `Meta + Shift + T`.
+* **Tiling automático (`Krohnkite 0.9.9.2` incluido offline):** sin barras de título en mosaico, gaps de 12 px, `FocusFollowsMouse` al activar tiling y restauración con `Meta + T`.
 * **Buscador integrado (`KRunner` flotante):** `Meta + Espacio` / `Meta + R` / `Alt + Espacio`.
 * **Terminal (`Kitty` + `Fish` + `Starship`)** con perfiles de fuente rápidos (`Ctrl+Alt+1` = `9.5` para 14.6", `Ctrl+Alt+2` = `11.5` para 34").
 * **Tema visual completo:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo, **Plasma Login Manager** y **Limine** con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor unificado **`RoninNoir-Crimson`** *(Bibata oscuro recoloreado al carmesí `#d9384e`)*.
@@ -89,7 +89,8 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + Shift + F` | Pantalla completa (Fullscreen) |
 | `Meta + M` | Minimizar ventana (`Alt + Tab` recupera) |
 | `Meta + V` | Flotar / acoplar ventana activa |
-| `Meta + Shift + T` | Activar / desactivar Tiling + foco sigue al ratón |
+| `Meta + T` | Activar / desactivar Tiling + foco sigue al ratón |
+| `Meta + Shift + T` | Volver al layout Tile de Krohnkite |
 | `Meta + Flechas` / `H J K L` | Cambiar foco entre ventanas |
 | `Meta + Shift + Flechas` / `H J K L` | Mover / intercambiar ventana |
 | `Meta + 1..4` | Cambiar a escritorio 1..4 |
