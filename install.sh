@@ -678,20 +678,35 @@ install_kde_theme_and_config() {
   fi
 
   # Aplicar tema Ronin Noir al menú de arranque Limine (si el equipo usa Limine)
+  # Nota: en CachyOS/Arch /boot suele montarse con umask=0077 (solo accesible con sudo)
+  local esp_root=""
   local limine_conf=""
-  for candidate in /boot/limine.conf /boot/EFI/limine/limine.conf; do
-    if [[ -f "$candidate" ]]; then
-      limine_conf="$candidate"
-      break
-    fi
+  local esp_from_default=""
+  if [[ -r /etc/default/limine ]]; then
+    esp_from_default="$(sed -n "s/^ESP_PATH=[\"']\?\([^\"']*\)[\"']\?/\1/p" /etc/default/limine | head -n 1)"
+  fi
+
+  local search_roots=()
+  [[ -n "$esp_from_default" ]] && search_roots+=("${esp_from_default%/}")
+  search_roots+=(/boot /efi /boot/efi)
+
+  local root_dir candidate
+  for root_dir in "${search_roots[@]}"; do
+    for candidate in "${root_dir}/limine.conf" "${root_dir}/EFI/limine/limine.conf" "${root_dir}/limine/limine.conf"; do
+      if sudo test -f "$candidate"; then
+        limine_conf="$candidate"
+        esp_root="$root_dir"
+        break 2
+      fi
+    done
   done
 
   if [[ -n "$limine_conf" ]]; then
     echo "    Aplicando fondo y colores Ronin Noir al menú de arranque Limine (${limine_conf})..."
-    if [[ ! -f "${limine_conf}.bak-original" ]]; then
-      sudo cp -a "$limine_conf" "${limine_conf}.bak-original"
+    if ! sudo test -f "${limine_conf}.bak-original"; then
+      sudo cp -f "$limine_conf" "${limine_conf}.bak-original"
     fi
-    sudo install -m 644 "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" /boot/ronin-moon-torii.jpg
+    sudo cp -f "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" "${esp_root}/ronin-moon-torii.jpg"
     local branding_label="Ronin Noir · Arch Linux"
     if [[ "$IS_CACHYOS" == "true" ]]; then
       branding_label="Ronin Noir · CachyOS"
@@ -741,6 +756,11 @@ tmp = conf.with_suffix(".conf.tmp")
 tmp.write_text("".join(kept) + ("\n" if kept else "") + ronin_block + "".join(entries_lines))
 tmp.replace(conf)
 PYEOF
+    if grep -q '^ENABLE_ENROLL_LIMINE_CONFIG=yes' /etc/default/limine 2>/dev/null && command -v limine-enroll-config >/dev/null 2>&1; then
+      sudo limine-enroll-config || true
+    fi
+  else
+    echo "    Aviso: no se encontró limine.conf en /boot, /efi ni /boot/efi; se omite tema Limine."
   fi
 
   # KRunner flotante
