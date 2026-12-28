@@ -1240,9 +1240,11 @@ EOF
   set_foreign "['ksmserver', 'Lock Session', 'ksmserver', 'Bloquear sesión']" "[201326668]"
   set_foreign "['plasmashell', 'show-on-mouse-pos', 'plasmashell', 'Portapapeles']" "@ai []"
   set_foreign "['org_kde_powerdevil', 'powerProfile', 'Gestión de energía', 'Cambiar perfil']" "[16777470]"
-  for dir in Left Right Top Bottom; do
-    set_foreign "['kwin', 'Window Quick Tile $dir', 'KWin', 'Window Quick Tile $dir']" "@ai []"
-  done
+  # Acoplado rápido de KWin (izquierda/derecha/arriba/abajo) en Meta+Alt+Flechas mientras el tiling está activo
+  set_foreign "['kwin', 'Window Quick Tile Left', 'KWin', 'Window Quick Tile Left']" "[419430418]"
+  set_foreign "['kwin', 'Window Quick Tile Right', 'KWin', 'Window Quick Tile Right']" "[419430420]"
+  set_foreign "['kwin', 'Window Quick Tile Top', 'KWin', 'Window Quick Tile Top']" "[419430419]"
+  set_foreign "['kwin', 'Window Quick Tile Bottom', 'KWin', 'Window Quick Tile Bottom']" "[419430421]"
   for dir in Left Right; do
     set_foreign "['kwin', 'Switch One Desktop to the $dir', 'KWin', 'Switch One Desktop to the $dir']" "@ai []"
   done

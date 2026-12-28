@@ -22,6 +22,11 @@ EOF
   rm -f "$tmp_js"
 }
 
+set_foreign() {
+  gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+    --method org.kde.KGlobalAccel.setForeignShortcut "$1" "$2" >/dev/null 2>&1 || true
+}
+
 CURRENT="$(kreadconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled --default false)"
 if [[ "$CURRENT" == "true" ]]; then
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled false
@@ -29,15 +34,33 @@ if [[ "$CURRENT" == "true" ]]; then
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse false
   qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
   qdbus6 org.kde.KWin /KWin reconfigure
+  # En modo normal (sin tiling), devolver Meta+Flechas al acoplado rápido de KWin (izquierda/derecha/arriba/abajo)
+  set_foreign "['kwin', 'KrohnkiteFocusLeft', 'KWin', 'Krohnkite: Focus Left']" "[268435528]"
+  set_foreign "['kwin', 'KrohnkiteFocusDown', 'KWin', 'Krohnkite: Focus Down']" "[268435530]"
+  set_foreign "['kwin', 'KrohnkiteFocusUp', 'KWin', 'Krohnkite: Focus Up']" "[268435531]"
+  set_foreign "['kwin', 'KrohnkiteFocusRight', 'KWin', 'Krohnkite: Focus Right']" "[268435532]"
+  set_foreign "['kwin', 'Window Quick Tile Left', 'KWin', 'Window Quick Tile Left']" "[285212690, 419430418]"
+  set_foreign "['kwin', 'Window Quick Tile Right', 'KWin', 'Window Quick Tile Right']" "[285212692, 419430420]"
+  set_foreign "['kwin', 'Window Quick Tile Top', 'KWin', 'Window Quick Tile Top']" "[285212691, 419430419]"
+  set_foreign "['kwin', 'Window Quick Tile Bottom', 'KWin', 'Window Quick Tile Bottom']" "[285212693, 419430421]"
   sleep 0.2
   restore_window_borders
-  notify-send -a "Krohnkite Tiling" -i "window-restore-symbolic" -t 2000 "Tiling desactivado" "Modo normal (foco al clic + barra de título)"
+  notify-send -a "Krohnkite Tiling" -i "window-restore-symbolic" -t 2000 "Tiling desactivado" "Modo normal · Meta+Flechas acopla izq/der"
 else
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse
   kwriteconfig6 --file kwinrc --group Windows --key AutoRaise false
   kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 50
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
+  # En modo tiling, Meta+Flechas vuelve a Krohnkite (Quick Tile queda en Meta+Alt+Flechas)
+  set_foreign "['kwin', 'Window Quick Tile Left', 'KWin', 'Window Quick Tile Left']" "[419430418]"
+  set_foreign "['kwin', 'Window Quick Tile Right', 'KWin', 'Window Quick Tile Right']" "[419430420]"
+  set_foreign "['kwin', 'Window Quick Tile Top', 'KWin', 'Window Quick Tile Top']" "[419430419]"
+  set_foreign "['kwin', 'Window Quick Tile Bottom', 'KWin', 'Window Quick Tile Bottom']" "[419430421]"
+  set_foreign "['kwin', 'KrohnkiteFocusLeft', 'KWin', 'Krohnkite: Focus Left']" "[285212690, 268435528]"
+  set_foreign "['kwin', 'KrohnkiteFocusDown', 'KWin', 'Krohnkite: Focus Down']" "[285212693, 268435530]"
+  set_foreign "['kwin', 'KrohnkiteFocusUp', 'KWin', 'Krohnkite: Focus Up']" "[285212691, 268435531]"
+  set_foreign "['kwin', 'KrohnkiteFocusRight', 'KWin', 'Krohnkite: Focus Right']" "[285212692, 268435532]"
   qdbus6 org.kde.KWin /KWin reconfigure
   qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
   notify-send -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"

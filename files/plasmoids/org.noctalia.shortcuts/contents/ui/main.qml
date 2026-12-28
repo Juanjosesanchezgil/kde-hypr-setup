@@ -115,6 +115,7 @@ PlasmoidItem {
                 items: [
                     { keys: "Meta + Q / C", desc: "Cerrar ventana activa" },
                     { keys: "Meta + V", desc: "Flotar / acoplar ventana activa" },
+                    { keys: "Meta + Alt + Flechas", desc: "Acoplar ventana izq / der / arriba / abajo" },
                     { keys: "Meta + F", desc: "Maximizar / restaurar ventana" },
                     { keys: "Meta + Shift + F", desc: "Pantalla completa (Fullscreen)" },
                     { keys: "Meta + M", desc: "Minimizar ventana activa (Alt+Tab recupera)" },

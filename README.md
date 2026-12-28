@@ -92,7 +92,8 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + T` | Activar / desactivar Tiling + foco sigue al ratón |
 | `Meta + Shift + T` | Volver al layout Tile de Krohnkite |
 | `Meta + Flechas` / `H J K L` | Cambiar foco entre ventanas |
-| `Meta + Shift + Flechas` / `H J K L` | Mover / intercambiar ventana |
+| `Meta + Shift + Flechas` / `H J K L` | Mover / intercambiar ventana en tiling |
+| `Meta + Alt + Flechas` *(o `Meta + Flechas` sin tiling)* | Acoplar ventana a izquierda / derecha / arriba / abajo |
 | `Meta + Ctrl + Flechas` / `H J K L` | Redimensionar ventana en tiling |
 | `Meta + 1..4` | Cambiar a escritorio 1..4 |
 | `Meta + Shift + 1..4` / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
