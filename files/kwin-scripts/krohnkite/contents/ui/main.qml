@@ -28,6 +28,7 @@ import "../code/script.js" as K
 
 Item {
     id: scriptRoot
+    property var driver: null
 
     TaskManager.ActivityInfo {
         id: activityInfo
@@ -53,8 +54,21 @@ Item {
             "root": scriptRoot
         };
 
-        (new K.KWinDriver(api)).main();
+        driver = new K.KWinDriver(api);
+        driver.main();
     }
+
+    Component.onDestruction: {
+        console.log("KROHNKITE: stopping the script");
+        if (driver) {
+            if (typeof driver.drop === "function") {
+                driver.drop();
+            }
+            driver.workspace = undefined;
+            driver = null;
+        }
+    }
+
     Loader {
         id: shortcutsLoader;
 

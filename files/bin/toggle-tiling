@@ -27,6 +27,7 @@ if [[ "$CURRENT" == "true" ]]; then
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled false
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy ClickToFocus
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse false
+  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
   qdbus6 org.kde.KWin /KWin reconfigure
   sleep 0.2
   restore_window_borders
@@ -38,5 +39,6 @@ else
   kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 50
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
   qdbus6 org.kde.KWin /KWin reconfigure
+  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
   notify-send -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"
 fi

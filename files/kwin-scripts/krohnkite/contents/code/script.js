@@ -1297,6 +1297,18 @@ class KWinDriver {
         this.control = new TilingController(this.engine);
         this.windowMap = new WrapperMap((client) => KWinWindow.generateID(client), (client) => new WindowClass(new KWinWindow(client, this.workspace)));
         this.entered = false;
+        this._connections = [];
+    }
+    drop() {
+        const conns = this._connections || [];
+        this._connections = [];
+        for (let i = 0; i < conns.length; i++) {
+            try {
+                conns[i][0].disconnect(conns[i][1]);
+            }
+            catch (e) { }
+        }
+        this.workspace = undefined;
     }
     main() {
         CONFIG = KWINCONFIG = new KWinConfig();
@@ -1350,6 +1362,8 @@ class KWinDriver {
     bindShortcut() {
         const callbackShortcut = (shortcut) => {
             return () => {
+                if (typeof this.workspace === "undefined")
+                    return;
                 LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.shortcut, `Shortcut pressed:`, `${ShortcutsKeys[shortcut]}`);
                 this.enter(() => this.control.onShortcut(this, shortcut));
             };
@@ -1428,6 +1442,8 @@ class KWinDriver {
             .activated.connect(callbackShortcut(Shortcut.SetMaster));
         const callbackShortcutLayout = (layoutClass) => {
             return () => {
+                if (typeof this.workspace === "undefined")
+                    return;
                 LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.shortcut, "shortcut layout", `${layoutClass.id}`);
                 this.enter(() => this.control.onShortcut(this, Shortcut.SetLayout, layoutClass.id));
             };
@@ -1474,6 +1490,7 @@ class KWinDriver {
                 this.enter(() => handler.apply(this, args));
         };
         signal.connect(wrapper);
+        this._connections.push([signal, wrapper]);
         return wrapper;
     }
     enter(callback) {
