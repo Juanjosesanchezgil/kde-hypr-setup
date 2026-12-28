@@ -469,6 +469,12 @@ configure_libvirt_and_ufw() {
       sudo ufw route allow in on virbr0 from 192.168.122.0/24 comment "libvirt NAT" >/dev/null || true
     fi
   fi
+  # Evitar crash de GTK3+SPICE en Wayland al redimensionar ventanas dentro de VMs ("Error flushing display")
+  if [[ -f /usr/share/applications/virt-manager.desktop ]]; then
+    mkdir -p "${HOME}/.local/share/applications"
+    sed 's|^Exec=virt-manager$|Exec=env GDK_BACKEND=x11 virt-manager|' \
+      /usr/share/applications/virt-manager.desktop > "${HOME}/.local/share/applications/virt-manager.desktop"
+  fi
 }
 
 install_flatpak_apps() {
