@@ -718,7 +718,7 @@ install_kde_theme_and_config() {
     fi
   fi
 
-  # Aplicar tema Ronin Noir al menú de arranque Limine (si el equipo usa Limine)
+  # Aplicar tema Ronin Noir a pantalla completa y arranque silencioso en Limine
   # Nota: en CachyOS/Arch /boot suele montarse con umask=0077 (solo accesible con sudo)
   local esp_root=""
   local limine_conf=""
@@ -743,20 +743,48 @@ install_kde_theme_and_config() {
   done
 
   if [[ -n "$limine_conf" ]]; then
-    echo "    Aplicando fondo y colores Ronin Noir al menú de arranque Limine (${limine_conf})..."
+    echo "    Configurando arranque silencioso (sin texto de consola) y fondo Ronin Noir en Limine (${limine_conf})..."
     if ! sudo test -f "${limine_conf}.bak-original"; then
       sudo cp -f "$limine_conf" "${limine_conf}.bak-original"
     fi
-    sudo cp -f "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" "${esp_root}/ronin-moon-torii.jpg"
-    local branding_label="Ronin Noir · Arch Linux"
-    if [[ "$IS_CACHYOS" == "true" ]]; then
-      branding_label="Ronin Noir · CachyOS"
+
+    # Silenciar mensajes de consola del kernel/udev/systemd (mantiene errores críticos con show_status=auto)
+    if [[ -f /etc/default/limine ]]; then
+      if [[ ! -f /etc/default/limine.bak-original ]]; then
+        sudo cp -f /etc/default/limine /etc/default/limine.bak-original
+      fi
+      sudo python3 - << 'PYEOF'
+import pathlib, re
+
+p = pathlib.Path("/etc/default/limine")
+text = p.read_text()
+silent_flags = [
+    "quiet",
+    "splash",
+    "loglevel=3",
+    "rd.udev.log_level=3",
+    "rd.systemd.show_status=auto",
+    "vt.global_cursor_default=0",
+]
+missing = [f for f in silent_flags if re.search(rf'(^|[\s"]){re.escape(f)}($|[\s"])', text) is None]
+if missing:
+    line = f'KERNEL_CMDLINE[default]+=" {" ".join(missing)}"\n'
+    if text and not text.endswith("\n"):
+        text += "\n"
+    p.write_text(text + "# Arranque silencioso (kde-hypr-setup)\n" + line)
+PYEOF
+      if command -v limine-update >/dev/null 2>&1; then
+        sudo limine-update >/dev/null 2>&1 || true
+      fi
     fi
-    sudo python3 - "$limine_conf" "$branding_label" << 'PYEOF'
+
+    printf 'kernel.printk = 3 3 3 3\n' | sudo tee /etc/sysctl.d/20-quiet-printk.conf >/dev/null
+
+    sudo cp -f "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" "${esp_root}/ronin-moon-torii.jpg"
+    sudo python3 - "$limine_conf" << 'PYEOF'
 import pathlib, sys
 
 conf = pathlib.Path(sys.argv[1])
-branding = sys.argv[2]
 lines = conf.read_text().splitlines(keepends=True)
 split_idx = next(
     (
@@ -770,8 +798,10 @@ header_lines, entries_lines = lines[:split_idx], lines[split_idx:]
 style_prefixes = (
     "wallpaper:", "wallpaper_style:", "backdrop:",
     "interface_branding:", "interface_branding_color:", "interface_branding_colour:",
+    "interface_help_hidden:",
     "interface_help_color:", "interface_help_colour:",
     "interface_help_color_bright:", "interface_help_colour_bright:",
+    "terse:", "verbose:",
     "term_background:", "term_foreground:",
     "term_background_bright:", "term_foreground_bright:",
     "term_palette:", "term_palette_bright:",
@@ -790,22 +820,23 @@ kept = [
 while kept and kept[-1].strip() == "":
     kept.pop()
 
-ronin_block = f"""# Ronin Noir · Tema visual Limine
-interface_branding: {branding}
-interface_branding_color: e8586b
-interface_help_color: 9a9aa6
-interface_help_color_bright: e6e6eb
+# Nota Limine: en term_background (TTRRGGBB), TT=ff es 100% transparente (fondo a pantalla completa sin caja oscura)
+ronin_block = """# Ronin Noir · Tema visual Limine (pantalla completa + arranque limpio)
+terse: yes
+verbose: no
+interface_help_hidden: yes
+interface_branding:
 wallpaper: boot():/ronin-moon-torii.jpg
 wallpaper_style: stretched
 backdrop: 141418
-term_background: 66141418
+term_background: ffffffff
 term_foreground: e6e6eb
 term_background_bright: d9384e
 term_foreground_bright: fafafa
 term_palette: 141418;d9384e;9ece9e;e8c28a;9aa8c7;e8586b;94b8b8;d4d4df
 term_palette_bright: 5c5c6b;ff6b7f;b5e0b5;f5d4a0;b4c2e0;f07185;b0d4d4;fafafa
 term_margin: 64
-term_margin_gradient: 6
+term_margin_gradient: 0
 
 """
 tmp = conf.with_suffix(".conf.tmp")
