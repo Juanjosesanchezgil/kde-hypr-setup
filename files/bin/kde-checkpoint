@@ -166,13 +166,13 @@ cmd_restore() {
 
   # Limpiar elementos rastreados actuales para no dejar residuos
   for item in "${CONFIG_ITEMS[@]}"; do
-    rm -rf "${HOME}/.config/${item}"
+    rm -rf "${HOME:?}/.config/${item:?}"
   done
   for item in "${SHARE_ITEMS[@]}"; do
-    rm -rf "${HOME}/.local/share/${item}"
+    rm -rf "${HOME:?}/.local/share/${item:?}"
   done
   for item in "${HOME_ITEMS[@]}"; do
-    rm -rf "${HOME}/${item}"
+    rm -rf "${HOME:?}/${item:?}"
   done
 
   # Restaurar archivos del checkpoint
