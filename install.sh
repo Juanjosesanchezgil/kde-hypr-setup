@@ -688,10 +688,84 @@ install_kde_theme_and_config() {
 
   local wallpaper_file="ronin-crimson-peaks.jpg"
 
+  # Generar tema de cursor unificado RoninNoir-Crimson (recolorea los 5 colores de Bibata a carmesí #d9384e)
+  local cursor_theme="Bibata-Modern-Classic"
+  local cursor_src=""
+  for cdir in /usr/share/icons/Bibata-Modern-Classic "${HOME}/.local/share/icons/Bibata-Modern-Classic" /usr/share/icons/breeze_cursors; do
+    if [[ -d "${cdir}/cursors" ]]; then
+      cursor_src="$cdir"
+      break
+    fi
+  done
+  if [[ -n "$cursor_src" ]] && command -v python3 >/dev/null 2>&1; then
+    echo "    Generando tema de cursor unificado RoninNoir-Crimson (carmesí #d9384e)..."
+    python3 - "$cursor_src" "${HOME}/.local/share/icons/RoninNoir-Crimson" << 'PYEOF'
+import os, pathlib, shutil, struct, sys
+
+src = pathlib.Path(sys.argv[1])
+dst = pathlib.Path(sys.argv[2])
+if dst.exists():
+    shutil.rmtree(dst)
+(dst / "cursors").mkdir(parents=True, exist_ok=True)
+
+def recolor_xcursor(data: bytes) -> bytes:
+    if len(data) < 16 or data[:4] != b"Xcur":
+        return data
+    buf = bytearray(data)
+    _, hdr_size, _, ntoc = struct.unpack_from("<4sIII", buf, 0)
+    for i in range(ntoc):
+        t, _, pos = struct.unpack_from("<III", buf, hdr_size + i * 12)
+        if t != 0xfffd0002:
+            continue
+        ch_hdr, _, _, _, w, h, _, _, _ = struct.unpack_from("<IIIIIIIII", buf, pos)
+        px_start = pos + ch_hdr
+        px_end = px_start + w * h * 4
+        for off in range(px_start, px_end, 4):
+            b, g, r, a = buf[off], buf[off + 1], buf[off + 2], buf[off + 3]
+            if a < 8:
+                continue
+            inv_a = 1.0 / a
+            rf = min(1.0, r * inv_a)
+            gf = min(1.0, g * inv_a)
+            bf = min(1.0, b * inv_a)
+            delta = max(rf, gf, bf) - min(rf, gf, bf)
+            if delta > 0.05:
+                lum = 0.299 * rf + 0.587 * gf + 0.114 * bf
+                shade = 0.70 + 0.45 * lum
+                tr = min(255.0, 217.0 * shade)
+                tg = min(255.0, 56.0 * shade)
+                tb = min(255.0, 78.0 * shade)
+                blend = min(1.0, (delta - 0.05) / 0.15)
+                nr = rf * 255.0 * (1.0 - blend) + tr * blend
+                ng = gf * 255.0 * (1.0 - blend) + tg * blend
+                nb = bf * 255.0 * (1.0 - blend) + tb * blend
+                af = a / 255.0
+                buf[off] = int(nb * af + 0.5)
+                buf[off + 1] = int(ng * af + 0.5)
+                buf[off + 2] = int(nr * af + 0.5)
+    return bytes(buf)
+
+for entry in (src / "cursors").iterdir():
+    out = dst / "cursors" / entry.name
+    if entry.is_symlink():
+        os.symlink(os.readlink(entry), out)
+    elif entry.is_file():
+        out.write_bytes(recolor_xcursor(entry.read_bytes()))
+
+(dst / "index.theme").write_text(
+    "[Icon Theme]\n"
+    "Name=RoninNoir-Crimson\n"
+    "Comment=Cursor oscuro unificado con acentos carmesí Ronin Noir (#d9384e)\n"
+    "Inherits=hicolor\n"
+)
+PYEOF
+    cursor_theme="RoninNoir-Crimson"
+  fi
+
   echo "==> [Tema 3/5] Aplicando tema visual Ronin Noir, fuentes, iconos, cursor, login y arranque..."
   plasma-apply-desktoptheme RoninNoirBar || true
   plasma-apply-colorscheme RoninNoir || true
-  plasma-apply-cursortheme Bibata-Modern-Classic --size 24 || true
+  plasma-apply-cursortheme "$cursor_theme" --size 24 || true
   plasma-apply-wallpaperimage "${HOME}/.local/share/wallpapers/${wallpaper_file}" || true
 
   kwriteconfig6 --file kdeglobals --group Icons --key Theme Tela-circle-dracula-dark
@@ -715,6 +789,10 @@ install_kde_theme_and_config() {
     echo "    Aplicando fondo y tema Ronin Noir a la pantalla de login (plasmalogin)..."
     sudo install -Dm644 "${HOME}/.local/share/wallpapers/${wallpaper_file}" "/usr/share/wallpapers/${wallpaper_file}"
     sudo install -Dm644 "${HOME}/.local/share/color-schemes/RoninNoir.colors" /usr/share/color-schemes/RoninNoir.colors
+    if [[ -d "${HOME}/.local/share/icons/RoninNoir-Crimson" ]]; then
+      sudo rm -rf /usr/share/icons/RoninNoir-Crimson
+      sudo cp -a "${HOME}/.local/share/icons/RoninNoir-Crimson" /usr/share/icons/RoninNoir-Crimson
+    fi
     sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --key WallpaperPluginId org.kde.image
     sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file:///usr/share/wallpapers/${wallpaper_file}"
     if id plasmalogin >/dev/null 2>&1; then
@@ -987,6 +1065,7 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key adjustLayoutLive true
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key preventProtrusion true
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key monocleMaximize true
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key ignoreClass "krunner,yakuake,spectacle,kded5,xwaylandvideobridge,plasmashell,ksplashqml,org.kde.plasmashell,org.kde.polkit-kde-authentication-agent-1,org.kde.kruler,kruler,kwin_wayland,ksmserver-logout-greeter,awakened-poe-trade,exiled-exchange-2"
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
 
   kbuildsycoca6 --noincremental >/dev/null 2>&1 || true

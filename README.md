@@ -41,7 +41,7 @@ Al ejecutar `./install.sh`, el instalador:
 * **Tiling automático (`Krohnkite 0.9.9.2` incluido offline):** sin barras de título en mosaico, gaps de 12 px, `FocusFollowsMouse` al activar tiling y restauración con `Meta + Shift + T`.
 * **Buscador integrado (`KRunner` flotante):** `Meta + Espacio` / `Meta + R` / `Alt + Espacio`.
 * **Terminal (`Kitty` + `Fish` + `Starship`)** con perfiles de fuente rápidos (`Ctrl+Alt+1` = `9.5` para 14.6", `Ctrl+Alt+2` = `11.5` para 34").
-* **Tema visual completo:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo, **Plasma Login Manager** y **Limine** con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor `Bibata-Modern-Classic`.
+* **Tema visual completo:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo, **Plasma Login Manager** y **Limine** con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor unificado **`RoninNoir-Crimson`** *(Bibata oscuro recoloreado al carmesí `#d9384e`)*.
 * **Limpieza opcional de duplicados:** pregunta antes de desinstalar `alacritty`, `firefox`, `cachy-browser` o packs de iconos no usados (o usa `--clean-duplicates` / `--no-clean-duplicates`).
 
 ---
