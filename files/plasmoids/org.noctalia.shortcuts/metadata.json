@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Noctalia KDE Setup"
+            }
+        ],
+        "Category": "Utilities",
+        "Description": "Leyenda rápida de atajos de teclado estilo Hyprland y Krohnkite",
+        "Icon": "input-keyboard-symbolic",
+        "Id": "org.noctalia.shortcuts",
+        "Name": "Atajos Hyprland",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

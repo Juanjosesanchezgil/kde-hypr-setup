@@ -1,0 +1,94 @@
+# KDE Plasma 6 · Ronin Noir + Estética Hyprland (`kde-hypr-setup`)
+
+Paquete portable y autocontenido para replicar tu entorno completo (software y/o escritorio **KDE Plasma 6 Wayland** con estética **Hyprland + Ronin Noir / Noctalia Mocha**) en **CachyOS** u otras distribuciones basadas en **Arch Linux**.
+
+## Detección automática y modos de instalación
+Al ejecutar `./install.sh`, el instalador:
+1. **Detecta automáticamente la distribución:** diferencia **CachyOS** (usando sus repos y `shelly` para AUR) frente a **otras distros Arch** (añadiendo dependencias necesarias y usando `paru`/`yay` para AUR).
+2. **Pregunta qué deseas instalar** *(o puedes pasarlo directo por parámetro)*:
+   * **1) Completo (`--full`):** Software + Tema KDE Ronin Noir / Hyprland.
+   * **2) Solo software (`--software-only`):** Instala tus aplicaciones, QEMU/libvirt + UFW, Flatpak y AppImages sin tocar la apariencia de KDE, atajos, Login ni Limine.
+   * **3) Solo tema KDE (`--theme-only`):** Aplica Ronin Noir, barra, Krohnkite, Kitty/Fish/Starship, atajos, Login y Limine (instalando solo las dependencias visuales del tema).
+
+---
+
+## Qué incluye
+
+### Red de seguridad Btrfs + Snapper + `kde-checkpoint`
+* Configura Snapper en **`root`** y **`home`** (si son Btrfs) y activa `snapper-timeline.timer` y `snapper-cleanup.timer`.
+* Crea **snapshots FIJOS** de `root` y `home` **antes** y **después** de la instalación, sincronizando Limine si está instalado.
+* En modo tema/completo, instala `kde-checkpoint` y guarda el estado original de usuario (`original`) para restaurar KDE en segundos.
+
+### Software incluido (modos Completo / Solo software)
+* **Navegador y ofimática:** `brave-bin` (predeterminado + `Meta + B`), `onlyoffice-bin`.
+* **Desarrollo e IA:** `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`.
+* **Contraseñas y utilidades:** `chipass`, `flatpak` *(+ `shelly-flatpak-backend` en CachyOS)*, `fuse2`.
+* **Virtualización (QEMU/KVM):** `virt-manager`, `qemu-desktop`, `libvirt`, `edk2-ovmf` *(+ `dnsmasq` en Arch puro)*, habilita `libvirtd`, añade tu usuario al grupo `libvirt`, activa el autostart de la red NAT `default` (`virbr0`) y configura las **reglas portables en UFW** (DHCP 67, DNS 53 TCP/UDP y forwarding NAT sin fijar interfaz física para funcionar en Ethernet y Wi-Fi).
+* **Gaming:**
+  * En **CachyOS:** `cachyos-gaming-applications`.
+  * En **otra distro Arch:** `steam`, `lutris`, `gamescope`, `mangohud`, `lib32-mangohud`, `goverlay` y `heroic-games-launcher-bin` *(más `git`, `base-devel`, `dolphin` y `btrfs-assistant`)*.
+  * **Flatpak (Flathub):** `community.pathofbuilding.PathOfBuilding` (Path of Building).
+  * **AppImages (descarga automática de última release de GitHub):** **Awakened PoE Trade** y **Exiled Exchange 2** (integrados con Shelly si está presente, o en `~/.local/bin` + `.desktop`).
+
+### Escritorio y tema visual (modos Completo / Solo tema KDE)
+* **Barra superior de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
+  * **Izquierda:** Workspaces `1 2 3 4` + Monitor Temperatura (`°C`) · CPU · RAM
+  * **Centro:** Tiempo en tu ubicación (detección automática + popup) + Fecha y hora con calendario popup
+  * **Derecha:** Audio + Micrófono interactivos + Bandeja del sistema + **leyenda interactiva de atajos (`⌨`)**
+* **Tiling automático (`Krohnkite 0.9.9.2` incluido offline):** sin barras de título en mosaico, gaps de 12 px, `FocusFollowsMouse` al activar tiling y restauración con `Meta + Shift + T`.
+* **Buscador integrado (`KRunner` flotante):** `Meta + Espacio` / `Meta + R` / `Alt + Espacio`.
+* **Terminal (`Kitty` + `Fish` + `Starship`)** con perfiles de fuente rápidos (`Ctrl+Alt+1` = `9.5` para 14.6", `Ctrl+Alt+2` = `11.5` para 34").
+* **Tema visual completo:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo, **Plasma Login Manager** y **Limine** con `ronin-moon-torii.jpg`, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor `Bibata-Modern-Classic`.
+* **Limpieza opcional de duplicados:** pregunta antes de desinstalar `alacritty`, `firefox`, `cachy-browser` o packs de iconos no usados (o usa `--clean-duplicates` / `--no-clean-duplicates`).
+
+---
+
+## Cómo aplicarlo en otro equipo
+
+### Opción 1: Clonar y ejecutar *(recomendada, permite actualizar luego con `git pull`)*
+```bash
+git clone https://github.com/Juanjosesanchezgil/kde-hypr-setup.git
+cd kde-hypr-setup
+./install.sh
+```
+
+### Opción 2: En una sola línea *(usar y tirar en `/tmp`)*
+```bash
+git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tmp/kde-hypr-setup && /tmp/kde-hypr-setup/install.sh
+```
+
+### Opciones útiles del instalador
+* `./install.sh --full` — Todo (software + tema) sin preguntar modo
+* `./install.sh --software-only` — Solo software y configuración de QEMU/UFW
+* `./install.sh --theme-only` — Solo tema y escritorio KDE
+* `./install.sh --skip-packages` — Aplicar configuraciones sin ejecutar `pacman`/AUR/Flatpak
+* `./install.sh --skip-btrfs` — Omitir configuración y snapshots de Snapper
+
+---
+
+## Cómo volver atrás en cualquier momento
+```bash
+~/.local/bin/kde-checkpoint restore original
+```
+
+---
+
+## Atajos principales incluidos
+
+| Atajo | Acción |
+| :--- | :--- |
+| `Meta + Espacio` / `Meta + R` | Buscador flotante integrado (KRunner) |
+| `Meta + Enter` / `Ctrl + Alt + T` | Abrir Kitty + Fish + Starship |
+| `Meta + B` | Abrir Brave *(si está instalado)* |
+| `Meta + E` | Abrir Dolphin |
+| `Meta + Q` / `Meta + C` | Cerrar ventana activa |
+| `Meta + F` | Maximizar / restaurar ventana |
+| `Meta + Shift + F` | Pantalla completa (Fullscreen) |
+| `Meta + M` | Minimizar ventana (`Alt + Tab` recupera) |
+| `Meta + V` | Flotar / acoplar ventana activa |
+| `Meta + Shift + T` | Activar / desactivar Tiling + foco sigue al ratón |
+| `Meta + Flechas` / `H J K L` | Cambiar foco entre ventanas |
+| `Meta + Shift + Flechas` / `H J K L` | Mover / intercambiar ventana |
+| `Meta + 1..4` | Cambiar a escritorio 1..4 |
+| `Meta + Shift + 1..4` / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
+| `Ctrl + Alt + 1` / `Ctrl + Alt + 2` | Tamaño de fuente en Kitty (`9.5` / `11.5`) |

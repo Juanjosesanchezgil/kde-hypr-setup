@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Ronin Noir KDE Setup" }],
+        "Category": "Environment and Weather",
+        "Description": "Píldora del tiempo en tu ubicación actual (Open-Meteo, Ronin Noir)",
+        "Icon": "weather-clear-night",
+        "Id": "org.noctalia.hyprweather",
+        "Name": "Tiempo Hypr (Ronin Noir)",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

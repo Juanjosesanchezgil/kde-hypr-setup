@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Noctalia KDE Setup" }],
+        "Category": "Date and Time",
+        "Description": "Reloj en melocotón (#fab387) estilo hyprland_theme_arch con calendario",
+        "Icon": "preferences-system-time",
+        "Id": "org.noctalia.hyprclock",
+        "Name": "Reloj Hypr (Peach)",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

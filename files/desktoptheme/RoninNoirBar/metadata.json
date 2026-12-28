@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Ronin Noir KDE Setup" }],
+        "Category": "",
+        "Description": "Breeze con panel exterior transparente para píldoras nativas estilo Hyprland",
+        "EnabledByDefault": true,
+        "Id": "RoninNoirBar",
+        "License": "LGPL",
+        "Name": "Ronin Noir Bar",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}

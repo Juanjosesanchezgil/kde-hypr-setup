@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Alternar Tiling (Krohnkite)
+Comment=Activa o desactiva el mosaico automático de Krohnkite
+Exec=@HOME@/.local/bin/toggle-tiling
+Icon=view-split-left-right
+Terminal=false
+NoDisplay=true
+X-KDE-GlobalAccel-CommandShortcut=true
+Categories=System;

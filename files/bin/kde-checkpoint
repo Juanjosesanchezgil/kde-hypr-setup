@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BACKUP_ROOT="${HOME}/.local/share/kde-checkpoints"
+
+CONFIG_ITEMS=(
+  "kdeglobals"
+  "kwinrc"
+  "kwinrulesrc"
+  "plasmarc"
+  "plasmashellrc"
+  "plasma-org.kde.plasma.desktop-appletsrc"
+  "kcminputrc"
+  "breezerc"
+  "kglobalshortcutsrc"
+  "krunnerrc"
+  "kscreenlockerrc"
+  "konsolerc"
+  "kdedefaults"
+  "gtk-3.0"
+  "gtk-4.0"
+  "Kvantum"
+  "fish"
+  "kitty"
+  "starship.toml"
+  "fastfetch"
+)
+
+SHARE_ITEMS=(
+  "plasma"
+  "kwin"
+  "color-schemes"
+  "icons"
+  "aurorae"
+  "wallpapers"
+  "Kvantum"
+  "konsole"
+)
+
+usage() {
+  cat <<'EOF'
+Uso: kde-checkpoint <comando> [nombre]
+
+Comandos:
+  save <nombre> [--force]   Guarda el estado actual de KDE Plasma
+  restore <nombre>          Restaura un checkpoint y recarga Plasma/KWin
+  list                      Lista los checkpoints disponibles
+EOF
+}
+
+ensure_session_env() {
+  local uid
+  uid="$(id -u)"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/${uid}}"
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+}
+
+cmd_save() {
+  local name="${1:-}"
+  local force="${2:-}"
+  if [[ -z "$name" ]]; then
+    echo "Error: indica un nombre para el checkpoint." >&2
+    usage
+    exit 1
+  fi
+  if [[ ! "$name" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    echo "Error: nombre inválido (usa letras, números, ., _, -)." >&2
+    exit 1
+  fi
+
+  local dest="${BACKUP_ROOT}/${name}"
+  if [[ -d "$dest" ]]; then
+    if [[ "$name" == "original" && "$force" != "--force" ]]; then
+      echo "Error: el checkpoint 'original' está protegido. Usa --force si realmente quieres sobrescribirlo." >&2
+      exit 1
+    fi
+    if [[ "$force" != "--force" ]]; then
+      echo "Error: ya existe el checkpoint '${name}'. Usa --force para sobrescribir." >&2
+      exit 1
+    fi
+    rm -rf "$dest"
+  fi
+
+  mkdir -p "${dest}/config" "${dest}/share"
+  date --iso-8601=seconds > "${dest}/.timestamp"
+
+  for item in "${CONFIG_ITEMS[@]}"; do
+    if [[ -e "${HOME}/.config/${item}" ]]; then
+      cp -a "${HOME}/.config/${item}" "${dest}/config/"
+    fi
+  done
+
+  for item in "${SHARE_ITEMS[@]}"; do
+    if [[ -e "${HOME}/.local/share/${item}" ]]; then
+      cp -a "${HOME}/.local/share/${item}" "${dest}/share/"
+    fi
+  done
+
+  echo "Checkpoint '${name}' guardado en ${dest}"
+}
+
+cmd_list() {
+  if [[ ! -d "$BACKUP_ROOT" ]]; then
+    echo "No hay checkpoints guardados todavía."
+    return 0
+  fi
+  echo "Checkpoints disponibles en ${BACKUP_ROOT}:"
+  for dir in "${BACKUP_ROOT}"/*; do
+    [[ -d "$dir" ]] || continue
+    local name ts
+    name="$(basename "$dir")"
+    ts="$(cat "${dir}/.timestamp" 2>/dev/null || echo "sin fecha")"
+    printf "  - %-20s (%s)\n" "$name" "$ts"
+  done
+}
+
+cmd_restore() {
+  local name="${1:-}"
+  if [[ -z "$name" ]]; then
+    echo "Error: indica el nombre del checkpoint a restaurar." >&2
+    usage
+    exit 1
+  fi
+
+  local src="${BACKUP_ROOT}/${name}"
+  if [[ ! -d "$src" ]]; then
+    echo "Error: no existe el checkpoint '${name}'." >&2
+    cmd_list
+    exit 1
+  fi
+
+  # Backup automático de seguridad antes de restaurar
+  local safety="${BACKUP_ROOT}/.last-before-restore"
+  rm -rf "$safety"
+  mkdir -p "${safety}/config" "${safety}/share"
+  for item in "${CONFIG_ITEMS[@]}"; do
+    [[ -e "${HOME}/.config/${item}" ]] && cp -a "${HOME}/.config/${item}" "${safety}/config/"
+  done
+  for item in "${SHARE_ITEMS[@]}"; do
+    [[ -e "${HOME}/.local/share/${item}" ]] && cp -a "${HOME}/.local/share/${item}" "${safety}/share/"
+  done
+
+  # Limpiar elementos rastreados actuales para no dejar residuos
+  for item in "${CONFIG_ITEMS[@]}"; do
+    rm -rf "${HOME}/.config/${item}"
+  done
+  for item in "${SHARE_ITEMS[@]}"; do
+    rm -rf "${HOME}/.local/share/${item}"
+  done
+
+  # Restaurar archivos del checkpoint
+  mkdir -p "${HOME}/.config" "${HOME}/.local/share"
+  if [[ -d "${src}/config" ]] && [[ -n "$(ls -A "${src}/config" 2>/dev/null)" ]]; then
+    cp -a "${src}/config/." "${HOME}/.config/"
+  fi
+  if [[ -d "${src}/share" ]] && [[ -n "$(ls -A "${src}/share" 2>/dev/null)" ]]; then
+    cp -a "${src}/share/." "${HOME}/.local/share/"
+  fi
+
+  echo "Archivos restaurados desde '${name}'. Recargando KDE Plasma..."
+  ensure_session_env
+
+  if command -v kbuildsycoca6 >/dev/null 2>&1; then
+    kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  fi
+  if command -v qdbus6 >/dev/null 2>&1; then
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+  fi
+  if command -v dbus-send >/dev/null 2>&1; then
+    # 0=PaletteChanged, 2=FontChanged, 4=IconChanged, 5=CursorChanged
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:0 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:5 int32:0 >/dev/null 2>&1 || true
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user restart plasma-plasmashell.service >/dev/null 2>&1 || true
+  fi
+
+  echo "Listo. Escritorio restaurado al checkpoint '${name}'."
+}
+
+case "${1:-}" in
+  save)    shift; cmd_save "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  list)    cmd_list ;;
+  *)       usage; exit 1 ;;
+esac

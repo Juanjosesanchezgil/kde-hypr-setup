@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Noctalia KDE Setup" }],
+        "Category": "Windows and Tasks",
+        "Description": "Indicador minimalista de escritorios virtuales estilo Hyprland / Waybar",
+        "Icon": "user-desktop",
+        "Id": "org.noctalia.hyprworkspaces",
+        "Name": "Workspaces Hyprland",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

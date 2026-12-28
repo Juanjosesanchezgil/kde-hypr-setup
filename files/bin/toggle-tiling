@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+
+restore_window_borders() {
+  local tmp_js="/tmp/kwin_restore_borders.js"
+  cat <<'EOF' > "$tmp_js"
+for (const w of workspace.windowList()) {
+    if (w.normalWindow) {
+        w.noBorder = false;
+    }
+}
+EOF
+  local sid
+  sid="$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$tmp_js" "restore_borders_once" 2>/dev/null || true)"
+  if [[ -n "$sid" && "$sid" != "-1" ]]; then
+    qdbus6 org.kde.KWin "/Scripting/Script${sid}" org.kde.kwin.Script.run >/dev/null 2>&1 || true
+    qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "restore_borders_once" >/dev/null 2>&1 || true
+  fi
+  rm -f "$tmp_js"
+}
+
+CURRENT="$(kreadconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled --default false)"
+if [[ "$CURRENT" == "true" ]]; then
+  kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled false
+  kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy ClickToFocus
+  kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse false
+  qdbus6 org.kde.KWin /KWin reconfigure
+  sleep 0.2
+  restore_window_borders
+  notify-send -a "Krohnkite Tiling" -i "window-restore-symbolic" -t 2000 "Tiling desactivado" "Modo normal (foco al clic + barra de título)"
+else
+  kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
+  kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse
+  kwriteconfig6 --file kwinrc --group Windows --key AutoRaise false
+  kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 0
+  kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
+  qdbus6 org.kde.KWin /KWin reconfigure
+  notify-send -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"
+fi

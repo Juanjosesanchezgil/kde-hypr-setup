@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Noctalia KDE Setup" }],
+        "Category": "Multimedia",
+        "Description": "Píldora interactiva de audio y micrófono estilo hyprland_theme_arch",
+        "Icon": "audio-volume-high",
+        "Id": "org.noctalia.hypraudio",
+        "Name": "Audio y Micrófono (Hypr)",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

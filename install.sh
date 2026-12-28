@@ -1,0 +1,998 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ==============================================================================
+# Instalador portable: KDE Plasma 6 · Ronin Noir / Noctalia Mocha + Hyprland
+# Compatible con CachyOS y otras distribuciones basadas en Arch Linux
+# Uso:
+#   ./install.sh [--full | --software-only | --theme-only]
+#                [--skip-packages] [--skip-btrfs]
+#                [--clean-duplicates | --no-clean-duplicates]
+# ==============================================================================
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "Error: ejecuta este script como tu usuario normal (NO con sudo)." >&2
+  exit 1
+fi
+
+MODE=""
+SKIP_PACKAGES=false
+SKIP_BTRFS=false
+CLEAN_DUPLICATES=""
+
+usage() {
+  cat <<'EOF'
+Uso: ./install.sh [opciones]
+
+Modos de instalación (si no se indica ninguno, se pregunta interactivamente):
+  --full                 Instalar software + tema/configuración KDE Ronin Noir
+  --software-only        Instalar solo software (apps, QEMU/libvirt+UFW, Flatpak, AppImages)
+  --theme-only           Instalar solo tema y configuración KDE (sin apps extra)
+
+Opciones adicionales:
+  --skip-packages        No instalar paquetes (pacman/AUR/Flatpak/AppImages)
+  --skip-btrfs           Omitir configuración y snapshots de Btrfs/Snapper
+  --clean-duplicates     Desinstalar apps/iconos duplicados sin preguntar
+  --no-clean-duplicates  Conservar apps/iconos duplicados sin preguntar
+  -h, --help             Mostrar esta ayuda
+EOF
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --full) MODE="full" ;;
+    --software-only) MODE="software" ;;
+    --theme-only) MODE="theme" ;;
+    --skip-packages) SKIP_PACKAGES=true ;;
+    --skip-btrfs) SKIP_BTRFS=true ;;
+    --clean-duplicates) CLEAN_DUPLICATES="yes" ;;
+    --no-clean-duplicates) CLEAN_DUPLICATES="no" ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Opción desconocida: $arg" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FILES_DIR="${SCRIPT_DIR}/files"
+TARGET_USER="$(id -un)"
+BTRFS_ROOT_READY=false
+BTRFS_HOME_READY=false
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
+
+# ------------------------------------------------------------------------------
+# Detección automática de distribución (CachyOS vs otra distro basada en Arch)
+# ------------------------------------------------------------------------------
+DISTRO_ID="arch"
+DISTRO_PRETTY="Arch Linux"
+IS_CACHYOS=false
+AUR_HELPER=""
+
+detect_distro_and_helpers() {
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    source /etc/os-release
+    DISTRO_ID="${ID:-arch}"
+    DISTRO_PRETTY="${PRETTY_NAME:-${NAME:-Arch Linux}}"
+  fi
+
+  if [[ "$DISTRO_ID" == "cachyos" ]] || pacman -Sl cachyos >/dev/null 2>&1; then
+    IS_CACHYOS=true
+  fi
+
+  if command -v shelly >/dev/null 2>&1; then
+    AUR_HELPER="shelly"
+  elif command -v paru >/dev/null 2>&1; then
+    AUR_HELPER="paru"
+  elif command -v yay >/dev/null 2>&1; then
+    AUR_HELPER="yay"
+  fi
+}
+
+select_install_mode() {
+  echo "=================================================================="
+  echo " kde-hypr-setup · Instalador portable"
+  if [[ "$IS_CACHYOS" == "true" ]]; then
+    echo " Distro detectada : ${DISTRO_PRETTY} (modo CachyOS)"
+  else
+    echo " Distro detectada : ${DISTRO_PRETTY} (modo Arch / derivada)"
+  fi
+  echo " Helper AUR       : ${AUR_HELPER:-ninguno detectado}"
+  echo "=================================================================="
+  echo ""
+
+  if [[ -z "$MODE" ]]; then
+    if [[ "$SKIP_PACKAGES" == "true" ]]; then
+      MODE="theme"
+    elif [[ -t 0 ]]; then
+      echo "¿Qué deseas instalar?"
+      echo "  1) Completo (Software + Tema KDE Ronin Noir / Hyprland) [por defecto]"
+      echo "  2) Solo software (apps, QEMU/libvirt + UFW, Flatpak y AppImages; sin tocar KDE)"
+      echo "  3) Solo tema KDE (apariencia Ronin Noir, barra, Krohnkite, Kitty/Fish/Starship y atajos)"
+      echo ""
+      local choice=""
+      read -r -p "Elige una opción [1/2/3]: " choice
+      case "${choice:-1}" in
+        1) MODE="full" ;;
+        2) MODE="software" ;;
+        3) MODE="theme" ;;
+        *)
+          echo "Opción no válida: ${choice}" >&2
+          exit 1
+          ;;
+      esac
+      echo ""
+    else
+      MODE="full"
+    fi
+  fi
+
+  INSTALL_SOFTWARE=false
+  INSTALL_THEME=false
+  case "$MODE" in
+    full)
+      INSTALL_SOFTWARE=true
+      INSTALL_THEME=true
+      ;;
+    software)
+      INSTALL_SOFTWARE=true
+      ;;
+    theme)
+      INSTALL_THEME=true
+      ;;
+  esac
+
+  echo "==> Modo seleccionado: ${MODE} (software=${INSTALL_SOFTWARE}, tema=${INSTALL_THEME})"
+}
+
+# Instala una lista de paquetes separando automáticamente repos oficiales/CachyOS vs AUR
+install_packages_smart() {
+  local sync_pkgs=()
+  local aur_pkgs=()
+  local pkg
+
+  for pkg in "$@"; do
+    [[ -z "$pkg" ]] && continue
+    if pacman -Si "$pkg" >/dev/null 2>&1; then
+      sync_pkgs+=("$pkg")
+    else
+      aur_pkgs+=("$pkg")
+    fi
+  done
+
+  if (( ${#sync_pkgs[@]} > 0 )); then
+    echo "    -> Repositorios (pacman): ${sync_pkgs[*]}"
+    sudo pacman -S --needed --noconfirm "${sync_pkgs[@]}"
+  fi
+
+  if (( ${#aur_pkgs[@]} > 0 )); then
+    # Re-detectar helper por si se acaba de instalar en este paso
+    if [[ -z "$AUR_HELPER" ]]; then
+      if command -v shelly >/dev/null 2>&1; then
+        AUR_HELPER="shelly"
+      elif command -v paru >/dev/null 2>&1; then
+        AUR_HELPER="paru"
+      elif command -v yay >/dev/null 2>&1; then
+        AUR_HELPER="yay"
+      fi
+    fi
+
+    echo "    -> AUR (${AUR_HELPER:-manual}): ${aur_pkgs[*]}"
+    case "$AUR_HELPER" in
+      shelly)
+        shelly install aur --needed --no-confirm "${aur_pkgs[@]}" || \
+          echo "Aviso: algunos paquetes AUR fallaron con shelly: ${aur_pkgs[*]}"
+        ;;
+      paru)
+        paru -S --needed --noconfirm "${aur_pkgs[@]}" || \
+          echo "Aviso: algunos paquetes AUR fallaron con paru: ${aur_pkgs[*]}"
+        ;;
+      yay)
+        yay -S --needed --noconfirm "${aur_pkgs[@]}" || \
+          echo "Aviso: algunos paquetes AUR fallaron con yay: ${aur_pkgs[*]}"
+        ;;
+      *)
+        echo "Aviso: no se encontró shelly, paru ni yay. Instala manualmente desde AUR: ${aur_pkgs[*]}"
+        ;;
+    esac
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Btrfs / Snapper (red de seguridad antes y después)
+# ------------------------------------------------------------------------------
+setup_btrfs_snapper_pre() {
+  if [[ "$SKIP_BTRFS" == "true" ]]; then
+    echo "==> [Btrfs] Saltando configuración Btrfs/Snapper (--skip-btrfs)."
+    return 0
+  fi
+
+  local root_fs home_fs
+  root_fs="$(findmnt -no FSTYPE / 2>/dev/null || true)"
+  home_fs="$(findmnt -no FSTYPE /home 2>/dev/null || true)"
+
+  if [[ "$root_fs" != "btrfs" ]]; then
+    echo "==> [Btrfs] Raíz no es Btrfs (${root_fs:-desconocido}); se omite Snapper."
+    return 0
+  fi
+
+  if ! command -v snapper >/dev/null 2>&1; then
+    if [[ "$SKIP_PACKAGES" == "false" ]]; then
+      echo "==> [Btrfs] Instalando snapper para snapshots Btrfs..."
+      sudo pacman -S --needed --noconfirm snapper
+    else
+      echo "==> [Btrfs] snapper no está instalado; se omite configuración Btrfs."
+      return 0
+    fi
+  fi
+
+  echo "==> [Btrfs] Configurando Snapper (root + home) y creando snapshots FIJOS previos..."
+
+  if [[ ! -f /etc/snapper/configs/root ]]; then
+    sudo snapper -c root create-config /
+  fi
+  sudo snapper -c root set-config \
+    TIMELINE_CREATE=yes \
+    TIMELINE_CLEANUP=yes \
+    TIMELINE_LIMIT_HOURLY=4 \
+    TIMELINE_LIMIT_DAILY=5 \
+    TIMELINE_LIMIT_WEEKLY=2 \
+    TIMELINE_LIMIT_MONTHLY=1 \
+    TIMELINE_LIMIT_YEARLY=0 \
+    NUMBER_CLEANUP=yes \
+    NUMBER_LIMIT=15 \
+    NUMBER_LIMIT_IMPORTANT=10 \
+    SPACE_LIMIT=0.5 \
+    FREE_LIMIT=0.2
+  BTRFS_ROOT_READY=true
+
+  if [[ "$home_fs" == "btrfs" ]]; then
+    if [[ ! -f /etc/snapper/configs/home ]]; then
+      sudo snapper -c home create-config /home || true
+    fi
+    if [[ -f /etc/snapper/configs/home ]]; then
+      sudo snapper -c home set-config \
+        ALLOW_USERS="${TARGET_USER}" \
+        SYNC_ACL=yes \
+        TIMELINE_CREATE=yes \
+        TIMELINE_CLEANUP=yes \
+        TIMELINE_LIMIT_HOURLY=6 \
+        TIMELINE_LIMIT_DAILY=7 \
+        TIMELINE_LIMIT_WEEKLY=4 \
+        TIMELINE_LIMIT_MONTHLY=2 \
+        TIMELINE_LIMIT_YEARLY=0 \
+        NUMBER_CLEANUP=yes \
+        NUMBER_LIMIT=10 \
+        NUMBER_LIMIT_IMPORTANT=10 \
+        SPACE_LIMIT=0.5 \
+        FREE_LIMIT=0.2
+      BTRFS_HOME_READY=true
+    fi
+  fi
+
+  sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer || true
+
+  if [[ "$BTRFS_ROOT_READY" == "true" ]]; then
+    sudo snapper -c root create --type single \
+      --description "FIJO: Antes de kde-hypr-setup (${MODE})" \
+      --userdata "important=yes"
+  fi
+  if [[ "$BTRFS_HOME_READY" == "true" ]]; then
+    sudo snapper -c home create --type single \
+      --description "FIJO: Antes de kde-hypr-setup (${MODE})" \
+      --userdata "important=yes"
+  fi
+}
+
+setup_btrfs_snapper_post() {
+  if [[ "$SKIP_BTRFS" == "true" ]]; then
+    return 0
+  fi
+  if [[ "$BTRFS_ROOT_READY" == "true" ]]; then
+    echo "==> [Btrfs] Creando snapshot FIJO post-instalación de sistema (root)..."
+    sudo snapper -c root create --type single \
+      --description "FIJO: kde-hypr-setup (${MODE}) instalado" \
+      --userdata "important=yes"
+  fi
+  if [[ "$BTRFS_HOME_READY" == "true" ]]; then
+    echo "==> [Btrfs] Creando snapshot FIJO post-instalación de usuario (home)..."
+    sudo snapper -c home create --type single \
+      --description "FIJO: kde-hypr-setup (${MODE}) instalado" \
+      --userdata "important=yes"
+  fi
+  if command -v limine-snapper-sync >/dev/null 2>&1; then
+    sudo limine-snapper-sync || true
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Software: paquetes, QEMU/libvirt + UFW, Flatpak y AppImages PoE
+# ------------------------------------------------------------------------------
+install_theme_dependencies() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    echo "==> [Paquetes tema] Saltando instalación de dependencias (--skip-packages)."
+    return 0
+  fi
+
+  echo "==> [Paquetes tema] Instalando fuentes, iconos, cursor y terminal..."
+  local theme_pkgs=(
+    inter-font
+    ttf-jetbrains-mono-nerd
+    tela-circle-icon-theme-dracula
+    bibata-cursor-theme
+    kitty
+    starship
+    fish
+    fastfetch
+    libnotify
+    python
+  )
+
+  if [[ "$IS_CACHYOS" == "false" ]]; then
+    # En Arch puro asegurar Dolphin (atajo Meta+E) y utilidades base para AUR/Btrfs
+    theme_pkgs+=(dolphin git base-devel btrfs-assistant)
+  fi
+
+  install_packages_smart "${theme_pkgs[@]}"
+}
+
+install_user_software() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    echo "==> [Software] Saltando instalación de software (--skip-packages)."
+    return 0
+  fi
+
+  echo "==> [Software] Instalando aplicaciones seleccionadas..."
+  local app_pkgs=(
+    brave-bin
+    onlyoffice-bin
+    opencode
+    opencode-desktop
+    antigravity
+    visual-studio-code-bin
+    chipass
+    flatpak
+    fuse2
+    virt-manager
+    qemu-desktop
+    libvirt
+    edk2-ovmf
+    python
+  )
+
+  if [[ "$IS_CACHYOS" == "true" ]]; then
+    app_pkgs+=(
+      antigravity-cli
+      cachyos-gaming-applications
+      shelly-flatpak-backend
+    )
+  else
+    # En otras distros Arch asegurar dependencias necesarias (NAT libvirt, AUR, Btrfs GUI)
+    app_pkgs+=(
+      dnsmasq
+      git
+      base-devel
+      btrfs-assistant
+      lutris
+      gamescope
+      mangohud
+      goverlay
+      heroic-games-launcher-bin
+    )
+    if pacman -Sl multilib >/dev/null 2>&1; then
+      app_pkgs+=(steam lib32-mangohud)
+    else
+      echo "Aviso: el repositorio [multilib] no está activado en /etc/pacman.conf."
+      echo "       Actívalo para instalar 'steam' y 'lib32-mangohud' en esta distro Arch."
+    fi
+  fi
+
+  install_packages_smart "${app_pkgs[@]}"
+
+  if [[ -f /usr/share/applications/brave-browser.desktop ]]; then
+    xdg-settings set default-web-browser brave-browser.desktop >/dev/null 2>&1 || true
+  fi
+}
+
+configure_libvirt_and_ufw() {
+  if ! command -v virsh >/dev/null 2>&1; then
+    return 0
+  fi
+
+  echo "==> [QEMU/libvirt] Habilitando libvirtd, grupo libvirt, red NAT y reglas UFW..."
+  sudo systemctl enable --now libvirtd.socket libvirtd.service || true
+  sudo usermod -aG libvirt "$TARGET_USER" || true
+
+  # Activar y dejar en autostart la red NAT 'default' (virbr0 · 192.168.122.0/24)
+  sleep 1
+  if sudo virsh net-info default >/dev/null 2>&1; then
+    sudo virsh net-autostart default >/dev/null 2>&1 || true
+    sudo virsh net-start default >/dev/null 2>&1 || true
+  fi
+
+  # Reglas portables en UFW (sin fijar interfaz física para funcionar en Ethernet y Wi-Fi)
+  if command -v ufw >/dev/null 2>&1; then
+    if sudo ufw status 2>/dev/null | grep -qi "active" || systemctl is-enabled ufw.service >/dev/null 2>&1; then
+      echo "    -> Aplicando reglas UFW para virbr0 (DHCP 67, DNS 53, NAT forwarding)..."
+      sudo ufw allow in on virbr0 to any port 67 proto udp comment "libvirt DHCP" >/dev/null || true
+      sudo ufw allow in on virbr0 from 192.168.122.0/24 to 192.168.122.1 port 53 proto udp comment "libvirt DNS UDP" >/dev/null || true
+      sudo ufw allow in on virbr0 from 192.168.122.0/24 to 192.168.122.1 port 53 proto tcp comment "libvirt DNS TCP" >/dev/null || true
+      sudo ufw route allow in on virbr0 from 192.168.122.0/24 comment "libvirt NAT" >/dev/null || true
+    fi
+  fi
+}
+
+install_flatpak_apps() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    return 0
+  fi
+  if ! command -v flatpak >/dev/null 2>&1; then
+    return 0
+  fi
+
+  echo "==> [Flatpak] Configurando Flathub e instalando Path of Building..."
+  sudo flatpak --system remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+  sudo flatpak --system install -y --noninteractive flathub community.pathofbuilding.PathOfBuilding || \
+    echo "Aviso: no se pudo instalar Path of Building vía Flatpak (revisa tu conexión a Flathub)."
+}
+
+install_github_appimage() {
+  local repo="$1"
+  local display_name="$2"
+  local desktop_slug="$3"
+  local prefix_glob="$4"
+  local extra_args="${5:-}"
+
+  mkdir -p "${HOME}/.local/bin" "${HOME}/.local/share/applications"
+
+  if compgen -G "${HOME}/.local/bin/${prefix_glob}*.AppImage" >/dev/null 2>&1; then
+    echo "    -> ${display_name} ya existe en ~/.local/bin; se omite descarga."
+    return 0
+  fi
+
+  echo "    -> Buscando última release de ${display_name} (${repo})..."
+  local dl_info dl_url asset_name
+  dl_info="$(python3 - "$repo" << 'PYEOF'
+import json, sys, urllib.request
+
+repo = sys.argv[1]
+url = f"https://api.github.com/repos/{repo}/releases/latest"
+req = urllib.request.Request(url, headers={"User-Agent": "kde-hypr-setup"})
+try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.load(resp)
+except Exception:
+    sys.exit(0)
+
+assets = data.get("assets", [])
+picked = None
+for a in assets:
+    name = a.get("name", "")
+    low = name.lower()
+    if low.endswith(".appimage") and not any(arch in low for arch in ("arm64", "aarch64", "armv7")):
+        picked = a
+        break
+
+if picked:
+    print(picked["browser_download_url"])
+    print(picked["name"])
+PYEOF
+  )"
+
+  dl_url="$(printf '%s\n' "$dl_info" | sed -n '1p')"
+  asset_name="$(printf '%s\n' "$dl_info" | sed -n '2p')"
+
+  if [[ -z "$dl_url" || -z "$asset_name" ]]; then
+    echo "    Aviso: no se pudo obtener la URL de ${display_name} desde GitHub."
+    return 0
+  fi
+
+  local tmp_file="/tmp/${asset_name}"
+  echo "    -> Descargando ${asset_name}..."
+  if ! curl -fsSL -L "$dl_url" -o "$tmp_file"; then
+    echo "    Aviso: falló la descarga de ${display_name}."
+    rm -f "$tmp_file"
+    return 0
+  fi
+  chmod +x "$tmp_file"
+
+  if command -v shelly >/dev/null 2>&1; then
+    if shelly install appimage "$tmp_file" --no-confirm >/dev/null 2>&1; then
+      rm -f "$tmp_file"
+      echo "    -> ${display_name} integrado con Shelly."
+      return 0
+    fi
+  fi
+
+  # Fallback portable sin Shelly: copiar a ~/.local/bin y crear .desktop
+  local target_file="${HOME}/.local/bin/${asset_name}"
+  mv -f "$tmp_file" "$target_file"
+  chmod +x "$target_file"
+
+  cat <<EOF > "${HOME}/.local/share/applications/${desktop_slug}.desktop"
+[Desktop Entry]
+Name=${display_name}
+Exec="${target_file}" ${extra_args}%U
+Terminal=false
+Type=Application
+Categories=Utility;Game;
+EOF
+  echo "    -> ${display_name} instalado en ${target_file}."
+}
+
+install_poe_appimages() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    return 0
+  fi
+  if ! command -v curl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+    echo "Aviso: se requiere curl y python3 para descargar los AppImages de PoE."
+    return 0
+  fi
+
+  echo "==> [AppImages] Instalando herramientas de Path of Exile..."
+  install_github_appimage "SnosMe/awakened-poe-trade" "Awakened PoE Trade" "awakened-poe-trade" "Awakened-PoE-Trade" ""
+  install_github_appimage "Kvan7/Exiled-Exchange-2" "Exiled Exchange 2" "exiled-exchange-2" "Exiled-Exchange-2" "--sandbox "
+}
+
+cleanup_duplicate_packages() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    return 0
+  fi
+
+  local candidates=(alacritty papirus-icon-theme tela-circle-icon-theme-nord)
+  if pacman -Qq brave-bin >/dev/null 2>&1; then
+    candidates+=(cachy-browser firefox)
+  fi
+
+  local found=()
+  local pkg
+  for pkg in "${candidates[@]}"; do
+    if pacman -Qq "$pkg" >/dev/null 2>&1; then
+      found+=("$pkg")
+    fi
+  done
+
+  if (( ${#found[@]} == 0 )); then
+    return 0
+  fi
+
+  local do_clean="$CLEAN_DUPLICATES"
+  if [[ -z "$do_clean" ]]; then
+    if [[ -t 0 ]]; then
+      echo ""
+      echo "Se han detectado paquetes duplicados/reemplazados: ${found[*]}"
+      local ans=""
+      read -r -p "¿Quieres desinstalarlos ahora? [s/N]: " ans
+      case "${ans,,}" in
+        s|si|sí|y|yes) do_clean="yes" ;;
+        *) do_clean="no" ;;
+      esac
+    else
+      do_clean="no"
+    fi
+  fi
+
+  if [[ "$do_clean" == "yes" ]]; then
+    echo "==> [Limpieza] Desinstalando paquetes duplicados: ${found[*]}..."
+    for pkg in "${found[@]}"; do
+      sudo pacman -Rns --noconfirm "$pkg" || true
+    done
+  else
+    echo "==> [Limpieza] Se conservan los paquetes existentes (${found[*]})."
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Tema y configuración completa KDE Plasma 6 · Ronin Noir / Hyprland
+# ------------------------------------------------------------------------------
+install_kde_theme_and_config() {
+  echo "==> [Tema 1/5] Instalando herramienta de rollback (kde-checkpoint) y guardando backup 'original'..."
+  mkdir -p "${HOME}/.local/bin"
+  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${HOME}/.local/bin/"
+  chmod +x "${HOME}/.local/bin/kde-checkpoint"
+
+  if [[ ! -d "${HOME}/.local/share/kde-checkpoints/original" ]]; then
+    "${HOME}/.local/bin/kde-checkpoint" save original
+  else
+    echo "    Checkpoint 'original' ya existe; se mantiene intacto."
+  fi
+
+  echo "==> [Tema 2/5] Copiando scripts, widgets Plasma 6, Krohnkite, temas, fondo y configs..."
+  mkdir -p \
+    "${HOME}/.local/bin" \
+    "${HOME}/.local/share/applications" \
+    "${HOME}/.local/share/color-schemes" \
+    "${HOME}/.local/share/wallpapers" \
+    "${HOME}/.local/share/plasma/plasmoids" \
+    "${HOME}/.local/share/plasma/desktoptheme" \
+    "${HOME}/.local/share/kwin/scripts" \
+    "${HOME}/.local/share/konsole" \
+    "${HOME}/.config/fish/conf.d" \
+    "${HOME}/.config/kitty"
+
+  cp -a "${FILES_DIR}/bin/." "${HOME}/.local/bin/"
+  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling"
+
+  sed "s|@HOME@|${HOME}|g" "${FILES_DIR}/applications/toggle-tiling.desktop" > "${HOME}/.local/share/applications/toggle-tiling.desktop"
+
+  cp -a "${FILES_DIR}/color-schemes/." "${HOME}/.local/share/color-schemes/"
+  cp -a "${FILES_DIR}/wallpapers/." "${HOME}/.local/share/wallpapers/"
+  cp -a "${FILES_DIR}/plasmoids/." "${HOME}/.local/share/plasma/plasmoids/"
+  cp -a "${FILES_DIR}/desktoptheme/." "${HOME}/.local/share/plasma/desktoptheme/"
+  cp -a "${FILES_DIR}/kwin-scripts/." "${HOME}/.local/share/kwin/scripts/"
+  cp -a "${FILES_DIR}/konsole/." "${HOME}/.local/share/konsole/"
+
+  cp -a "${FILES_DIR}/config/kitty/kitty.conf" "${HOME}/.config/kitty/"
+  cp -a "${FILES_DIR}/config/starship.toml" "${HOME}/.config/"
+  cp -a "${FILES_DIR}/config/fish/config.fish" "${HOME}/.config/fish/"
+  cp -a "${FILES_DIR}/config/fish/conf.d/noctalia_theme.fish" "${HOME}/.config/fish/conf.d/"
+  cp -a "${FILES_DIR}/config/konsolerc" "${HOME}/.config/"
+
+  rm -f "${HOME}/.config/fish/functions/fish_prompt.fish" "${HOME}/.config/fish/functions/fish_right_prompt.fish"
+
+  echo "==> [Tema 3/5] Aplicando tema visual Ronin Noir, fuentes, iconos, cursor, login y arranque..."
+  plasma-apply-desktoptheme RoninNoirBar || true
+  plasma-apply-colorscheme RoninNoir || true
+  plasma-apply-cursortheme Bibata-Modern-Classic --size 24 || true
+  plasma-apply-wallpaperimage "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" || true
+
+  kwriteconfig6 --file kdeglobals --group Icons --key Theme Tela-circle-dracula-dark
+  kwriteconfig6 --file kdeglobals --group General --key font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  kwriteconfig6 --file kdeglobals --group General --key fixed "JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  kwriteconfig6 --file kdeglobals --group General --key smallestReadableFont "Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  kwriteconfig6 --file kdeglobals --group General --key toolBarFont "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  kwriteconfig6 --file kdeglobals --group General --key menuFont "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  kwriteconfig6 --file kdeglobals --group WM --key activeFont "Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1"
+  kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor 0.75
+  kwriteconfig6 --file kdeglobals --group General --key TerminalApplication kitty
+  kwriteconfig6 --file kdeglobals --group General --key TerminalService kitty.desktop
+
+  # Fondo en pantalla de bloqueo
+  kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg"
+
+  # Sincronizar pantalla de login (Plasma Login Manager) con Ronin Noir y el mismo fondo
+  if id plasmalogin >/dev/null 2>&1 || [[ -f /etc/plasmalogin.conf ]]; then
+    echo "    Aplicando fondo y tema Ronin Noir a la pantalla de login (plasmalogin)..."
+    sudo install -Dm644 "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" /usr/share/wallpapers/ronin-moon-torii.jpg
+    sudo install -Dm644 "${HOME}/.local/share/color-schemes/RoninNoir.colors" /usr/share/color-schemes/RoninNoir.colors
+    sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --key WallpaperPluginId org.kde.image
+    sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file:///usr/share/wallpapers/ronin-moon-torii.jpg"
+    if id plasmalogin >/dev/null 2>&1; then
+      local pl_home
+      pl_home="$(getent passwd plasmalogin | cut -d: -f6)"
+      sudo install -d -o plasmalogin -g plasmalogin "${pl_home}/.config"
+      sudo cp -f "${HOME}/.config/kdeglobals" "${pl_home}/.config/kdeglobals"
+      [[ -f "${HOME}/.config/kcminputrc" ]] && sudo cp -f "${HOME}/.config/kcminputrc" "${pl_home}/.config/kcminputrc"
+      sudo kwriteconfig6 --file "${pl_home}/.config/plasmarc" --group Theme --key name default
+      sudo chown -R plasmalogin:plasmalogin "${pl_home}/.config"
+    fi
+  fi
+
+  # Aplicar tema Ronin Noir al menú de arranque Limine (si el equipo usa Limine)
+  local limine_conf=""
+  for candidate in /boot/limine.conf /boot/EFI/limine/limine.conf; do
+    if [[ -f "$candidate" ]]; then
+      limine_conf="$candidate"
+      break
+    fi
+  done
+
+  if [[ -n "$limine_conf" ]]; then
+    echo "    Aplicando fondo y colores Ronin Noir al menú de arranque Limine (${limine_conf})..."
+    if [[ ! -f "${limine_conf}.bak-original" ]]; then
+      sudo cp -a "$limine_conf" "${limine_conf}.bak-original"
+    fi
+    sudo install -m 644 "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" /boot/ronin-moon-torii.jpg
+    local branding_label="Ronin Noir · Arch Linux"
+    if [[ "$IS_CACHYOS" == "true" ]]; then
+      branding_label="Ronin Noir · CachyOS"
+    fi
+    sudo python3 - "$limine_conf" "$branding_label" << 'PYEOF'
+import pathlib, sys
+
+conf = pathlib.Path(sys.argv[1])
+branding = sys.argv[2]
+lines = conf.read_text().splitlines(keepends=True)
+split_idx = next((i for i, l in enumerate(lines) if l.lstrip().startswith("/")), len(lines))
+header_lines, entries_lines = lines[:split_idx], lines[split_idx:]
+
+style_prefixes = (
+    "wallpaper:", "wallpaper_style:", "backdrop:",
+    "interface_branding:", "interface_branding_color:", "interface_branding_colour:",
+    "interface_help_color:", "interface_help_colour:",
+    "interface_help_color_bright:", "interface_help_colour_bright:",
+    "term_background:", "term_foreground:",
+    "term_background_bright:", "term_foreground_bright:",
+    "term_palette:", "term_palette_bright:",
+    "term_margin:", "term_margin_gradient:",
+)
+kept = [l for l in header_lines if not l.strip().startswith("# Ronin Noir") and not any(l.strip().startswith(p) for p in style_prefixes)]
+while kept and kept[-1].strip() == "":
+    kept.pop()
+
+ronin_block = f"""# Ronin Noir · Tema visual Limine
+interface_branding: {branding}
+interface_branding_color: e8586b
+interface_help_color: 9a9aa6
+interface_help_color_bright: e6e6eb
+wallpaper: boot():/ronin-moon-torii.jpg
+wallpaper_style: stretched
+backdrop: 141418
+term_background: 66141418
+term_foreground: e6e6eb
+term_background_bright: d9384e
+term_foreground_bright: fafafa
+term_palette: 141418;d9384e;9ece9e;e8c28a;9aa8c7;e8586b;94b8b8;d4d4df
+term_palette_bright: 5c5c6b;ff6b7f;b5e0b5;f5d4a0;b4c2e0;f07185;b0d4d4;fafafa
+term_margin: 64
+term_margin_gradient: 6
+
+"""
+tmp = conf.with_suffix(".conf.tmp")
+tmp.write_text("".join(kept) + ("\n" if kept else "") + ronin_block + "".join(entries_lines))
+tmp.replace(conf)
+PYEOF
+  fi
+
+  # KRunner flotante
+  kwriteconfig6 --file krunnerrc --group General --key FreeFloating true
+  kwriteconfig6 --file krunnerrc --group Plugins --key baloosearchEnabled false
+
+  echo "==> [Tema 4/5] Configurando KWin, Breeze minimalista, 4 escritorios, Krohnkite y barra..."
+  kwriteconfig6 --file breezerc --group Common --key OutlineCloseButton false
+  kwriteconfig6 --file breezerc --group Common --key ShadowSize ShadowSmall
+  kwriteconfig6 --file breezerc --group Common --key ShadowStrength 110
+  kwriteconfig6 --file breezerc --group Common --key ShadowColor "10,10,16"
+  kwriteconfig6 --file breezerc --group Windeco --key DrawBackgroundGradient false
+  kwriteconfig6 --file breezerc --group Windeco --key DrawBorderOnMaximizedWindows false
+  kwriteconfig6 --file breezerc --group Windeco --key DrawTitleBarSeparator false
+  kwriteconfig6 --file breezerc --group Windeco --key TitleAlignment AlignCenter
+  kwriteconfig6 --file breezerc --group Windeco --key ButtonSize ButtonSmall
+  kwriteconfig6 --file breezerc --group Windeco --key AnimationsEnabled true
+  kwriteconfig6 --file breezerc --group Windeco --key AnimationsDuration 120
+
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme Breeze
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSize None
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft ""
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight "IAX"
+
+  kwriteconfig6 --file kwinrc --group Windows --key Placement Centered
+  kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse
+  kwriteconfig6 --file kwinrc --group Windows --key AutoRaise false
+  kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 0
+  kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
+
+  kwriteconfig6 --file kwinrc --group Desktops --key NavigationWrapsAround true
+
+  local current_desktops pos num first_desktop_id
+  current_desktops="$(qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count 2>/dev/null || echo 1)"
+  for pos in 1 2 3; do
+    num=$((pos + 1))
+    if (( current_desktops < num )); then
+      qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.createDesktop "$pos" "$num" >/dev/null 2>&1 || true
+      current_desktops="$num"
+    fi
+  done
+  first_desktop_id="$(kreadconfig6 --file kwinrc --group Desktops --key Id_1 2>/dev/null || true)"
+  if [[ -n "$first_desktop_id" ]]; then
+    qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.setDesktopName "$first_desktop_id" "1" >/dev/null 2>&1 || true
+  fi
+  gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
+    --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager rows '<uint32 1>' >/dev/null 2>&1 || true
+  gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
+    --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager navigationWrappingAround '<true>' >/dev/null 2>&1 || true
+
+  kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+  kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
+  kwriteconfig6 --file kwinrc --group Plugins --key slideEnabled true
+  kwriteconfig6 --file kwinrc --group Plugins --key scaleEnabled true
+  kwriteconfig6 --file kwinrc --group Plugins --key overviewEnabled true
+  kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 5
+  kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 0
+  kwriteconfig6 --file kwinrc --group Tiling --key padding 10
+
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key noTileBorder true
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapLeft 12
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapRight 12
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapTop 12
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapBottom 12
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapBetween 12
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key floatUtility true
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key adjustLayout true
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key adjustLayoutLive true
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key preventProtrusion true
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key monocleMaximize true
+  kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
+
+  kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+  sleep 1
+
+  local panel_js="/tmp/kde_hypr_install_panel.js"
+  cat << 'EOF' > "$panel_js"
+var allPanels = panels();
+for (var i = 0; i < allPanels.length; i++) {
+    allPanels[i].remove();
+}
+
+var topBar = new Panel();
+topBar.location = "top";
+topBar.height = 42;
+try { topBar.floating = true; } catch(e) {}
+try { topBar.alignment = "center"; } catch(e) {}
+try { topBar.lengthMode = "fill"; } catch(e) {}
+try { topBar.hiding = "none"; } catch(e) {}
+try { topBar.opacity = "translucent"; } catch(e) {}
+
+function addGap(px) {
+    var sp = topBar.addWidget("org.kde.plasma.panelspacer");
+    sp.currentConfigGroup = ["General"];
+    sp.writeConfig("expanding", false);
+    sp.writeConfig("length", px);
+    return sp;
+}
+
+function addFlexSpacer() {
+    var sp = topBar.addWidget("org.kde.plasma.panelspacer");
+    sp.currentConfigGroup = ["General"];
+    sp.writeConfig("expanding", true);
+    return sp;
+}
+
+topBar.addWidget("org.noctalia.hyprworkspaces");
+addGap(8);
+topBar.addWidget("org.noctalia.hyprhw");
+
+addFlexSpacer();
+topBar.addWidget("org.noctalia.hyprweather");
+addGap(8);
+topBar.addWidget("org.noctalia.hyprclock");
+addFlexSpacer();
+
+topBar.addWidget("org.noctalia.hypraudio");
+addGap(15);
+var tray = topBar.addWidget("org.kde.plasma.systemtray");
+tray.currentConfigGroup = ["General"];
+tray.writeConfig("hiddenItems", "org.kde.plasma.clipboard");
+addGap(15);
+topBar.addWidget("org.noctalia.shortcuts");
+EOF
+
+  qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$panel_js")" >/dev/null 2>&1 || true
+  rm -f "$panel_js"
+
+  echo "==> [Tema 5/5] Registrando atajos de teclado estilo Hyprland en vivo..."
+  set_foreign() {
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+      --method org.kde.KGlobalAccel.setForeignShortcut "$1" "$2" >/dev/null 2>&1 || true
+  }
+
+  register_desktop_shortcut() {
+    local desktop="$1" name="$2" keys="$3"
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+      --method org.kde.KGlobalAccel.doRegister "['$desktop', '_launch', '$name', '$name']" >/dev/null 2>&1 || true
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+      --method org.kde.KGlobalAccel.setShortcut "['$desktop', '_launch', '$name', '$name']" "$keys" 2 >/dev/null 2>&1 || true
+    set_foreign "['$desktop', '_launch', '$name', '$name']" "$keys"
+  }
+
+  local i dir key
+  for i in 1 2 3 4; do
+    set_foreign "['plasmashell', 'activate task manager entry $i', 'plasmashell', 'Activar entrada $i']" "@ai []"
+  done
+  set_foreign "['org.kde.konsole.desktop', '_launch', 'Konsole', 'Konsole']" "@ai []"
+  set_foreign "['ksmserver', 'Lock Session', 'ksmserver', 'Bloquear sesión']" "[201326668]"
+  set_foreign "['plasmashell', 'show-on-mouse-pos', 'plasmashell', 'Portapapeles']" "@ai []"
+  set_foreign "['org_kde_powerdevil', 'powerProfile', 'Gestión de energía', 'Cambiar perfil']" "[16777470]"
+  for dir in Left Right Top Bottom; do
+    set_foreign "['kwin', 'Window Quick Tile $dir', 'KWin', 'Window Quick Tile $dir']" "@ai []"
+  done
+
+  # Krohnkite
+  set_foreign "['kwin', 'KrohnkiteSetMaster', 'KWin', 'Krohnkite: Set master']" "[318767108]"
+  set_foreign "['kwin', 'KrohnkiteRotate', 'KWin', 'Krohnkite: Rotate']" "[301989970]"
+  set_foreign "['kwin', 'KrohnkiteMonocleLayout', 'KWin', 'Krohnkite: Monocle Layout']" "[301989965]"
+  set_foreign "['kwin', 'KrohnkiteToggleFloat', 'KWin', 'Krohnkite: Toggle Float']" "[268435542]"
+  set_foreign "['kwin', 'KrohnkiteFloatAll', 'KWin', 'Krohnkite: Toggle Float All']" "[301989974]"
+
+  # Foco y movimiento (Flechas + HJKL)
+  set_foreign "['kwin', 'KrohnkiteFocusLeft', 'KWin', 'Krohnkite: Focus Left']" "[285212690, 268435528]"
+  set_foreign "['kwin', 'KrohnkiteFocusDown', 'KWin', 'Krohnkite: Focus Down']" "[285212693, 268435530]"
+  set_foreign "['kwin', 'KrohnkiteFocusUp', 'KWin', 'Krohnkite: Focus Up']" "[285212691, 268435531]"
+  set_foreign "['kwin', 'KrohnkiteFocusRight', 'KWin', 'Krohnkite: Focus Right']" "[285212692, 268435532]"
+  set_foreign "['kwin', 'KrohnkiteShiftLeft', 'KWin', 'Krohnkite: Move Left']" "[318767122, 301989960]"
+  set_foreign "['kwin', 'KrohnkiteShiftDown', 'KWin', 'Krohnkite: Move Down/Next']" "[318767125, 301989962]"
+  set_foreign "['kwin', 'KrohnkiteShiftUp', 'KWin', 'Krohnkite: Move Up/Prev']" "[318767123, 301989963]"
+  set_foreign "['kwin', 'KrohnkiteShiftRight', 'KWin', 'Krohnkite: Move Right']" "[318767124, 301989964]"
+
+  # Ventanas
+  set_foreign "['kwin', 'Window Close', 'KWin', 'Cerrar la ventana']" "[268435537, 268435523, 150995003]"
+  set_foreign "['kwin', 'Window Fullscreen', 'KWin', 'Ventana en pantalla completa']" "@ai []"
+  set_foreign "['kwin', 'Window Maximize', 'KWin', 'Maximizar la ventana']" "[268435526, 285212694]"
+  set_foreign "['kwin', 'Window Fullscreen', 'KWin', 'Ventana en pantalla completa']" "[301989958]"
+  set_foreign "['kwin', 'Window Minimize', 'KWin', 'Minimizar la ventana']" "[268435533, 285212695]"
+
+  # Escritorios virtuales 1..4 (US International + Meta+Ctrl+1..4)
+  for i in 1 2 3 4; do
+    key=$((268435504 + i))
+    set_foreign "['kwin', 'Switch to Desktop $i', 'KWin', 'Cambiar al escritorio $i']" "[$key]"
+  done
+  set_foreign "['kwin', 'Window to Desktop 1', 'KWin', 'Ventana al escritorio 1']" "[268435489, 335544369]"
+  set_foreign "['kwin', 'Window to Desktop 2', 'KWin', 'Ventana al escritorio 2']" "[268435520, 335544370]"
+  set_foreign "['kwin', 'Window to Desktop 3', 'KWin', 'Ventana al escritorio 3']" "[268435491, 335544371]"
+  set_foreign "['kwin', 'Window to Desktop 4', 'KWin', 'Ventana al escritorio 4']" "[268435492, 335544372]"
+
+  # Apps
+  register_desktop_shortcut "kitty.desktop" "kitty" "[285212676, 201326676]"
+  set_foreign "['org.kde.krunner.desktop', '_launch', 'KRunner', 'KRunner']" "[268435488, 268435538, 134217760]"
+  register_desktop_shortcut "toggle-tiling.desktop" "Alternar Tiling (Krohnkite)" "[301989972]"
+  if [[ -f /usr/share/applications/brave-browser.desktop ]]; then
+    register_desktop_shortcut "brave-browser.desktop" "Brave Web Browser" "[268435522]"
+    xdg-settings set default-web-browser brave-browser.desktop >/dev/null 2>&1 || true
+  fi
+
+  # Recargar sesión Plasma y guardar checkpoint instalado
+  if command -v dbus-send >/dev/null 2>&1; then
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:0 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:5 int32:0 >/dev/null 2>&1 || true
+  fi
+  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+  systemctl --user restart plasma-plasmashell.service >/dev/null 2>&1 || true
+  sleep 2
+
+  "${HOME}/.local/bin/kde-checkpoint" save hypr-optimized --force
+}
+
+# ------------------------------------------------------------------------------
+# Ejecución principal
+# ------------------------------------------------------------------------------
+detect_distro_and_helpers
+select_install_mode
+setup_btrfs_snapper_pre
+
+if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
+  install_user_software
+  configure_libvirt_and_ufw
+  install_flatpak_apps
+  install_poe_appimages
+fi
+
+if [[ "$INSTALL_THEME" == "true" ]]; then
+  install_theme_dependencies
+  cleanup_duplicate_packages
+  install_kde_theme_and_config
+fi
+
+setup_btrfs_snapper_post
+
+echo ""
+echo "=================================================================="
+echo " ¡Instalación completada! (modo: ${MODE})"
+if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
+  echo " - Software instalado, QEMU/libvirt + reglas UFW configurados"
+  echo " - Flatpak (Path of Building) y AppImages de PoE gestionados"
+  echo " - Nota: cierra sesión y vuelve a entrar para aplicar el grupo 'libvirt'"
+fi
+if [[ "$INSTALL_THEME" == "true" ]]; then
+  echo " - Pulsa Meta + Espacio para el buscador flotante (KRunner)"
+  echo " - Pulsa Meta + Enter para Kitty + Fish + Starship"
+  echo " - Pulsa Meta + Shift + T para activar/desactivar Tiling"
+  echo " - Haz clic en el icono de teclado (⌨) de la barra para ver atajos"
+  echo " - Si quieres revertir KDE: kde-checkpoint restore original"
+fi
+if [[ "$BTRFS_ROOT_READY" == "true" || "$BTRFS_HOME_READY" == "true" ]]; then
+  echo " - Snapshots Btrfs FIJOS creados (antes y después)"
+fi
+echo "=================================================================="

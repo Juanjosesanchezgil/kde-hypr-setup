@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Noctalia KDE Setup" }],
+        "Category": "System Information",
+        "Description": "Píldora compacta de CPU y RAM estilo hyprland_theme_arch",
+        "Icon": "cpu",
+        "Id": "org.noctalia.hyprhw",
+        "Name": "Monitor CPU/RAM (Hypr)",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

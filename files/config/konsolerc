@@ -1,0 +1,23 @@
+[Desktop Entry]
+DefaultProfile=Noctalia.profile
+
+[General]
+ConfigVersion=1
+
+[KonsoleWindow]
+RememberWindowSize=false
+ShowMenuBarByDefault=false
+
+[MainWindow]
+MenuBar=Disabled
+
+[TabBar]
+TabBarVisibility=ShowTabBarWhenNeeded
+
+[Toolbar mainToolBar]
+Hidden=true
+ToolButtonStyle=IconOnly
+
+[Toolbar sessionToolbar]
+Hidden=true
+ToolButtonStyle=IconOnly

@@ -1,0 +1,127 @@
+"$schema" = 'https://starship.rs/config-schema.json'
+
+add_newline = true
+palette = "ronin_noir"
+
+format = """
+[╭─](crimson)\
+[](crimson)\
+$os\
+[](bg:surface1 fg:crimson)\
+$directory\
+[](fg:surface1)\
+$git_branch\
+$git_status\
+$python\
+$nodejs\
+$rust\
+$golang\
+$docker_context\
+$fill\
+[](surface0)\
+$cmd_duration\
+$time\
+[](surface0)\
+$line_break\
+[╰─](crimson)$character"""
+
+[palettes.ronin_noir]
+crimson = "#d9384e"
+rose = "#e8586b"
+ember = "#f07167"
+amber = "#e8c28a"
+sage = "#9ece9e"
+mist = "#9aa8c7"
+silver = "#e6e6eb"
+ash = "#a6a6b4"
+surface1 = "#2c2c35"
+surface0 = "#1e1e25"
+obsidian = "#141418"
+white = "#fafafa"
+
+[os]
+disabled = false
+style = "bg:crimson fg:white bold"
+
+[os.symbols]
+CachyOS = " 󰣇 "
+Arch = " 󰣇 "
+Linux = " 󰌽 "
+
+[directory]
+style = "bg:surface1 fg:silver bold"
+format = "[ 󰉋 $path ]($style)"
+truncation_length = 3
+truncation_symbol = "…/"
+read_only = " 󰌾"
+
+[directory.substitutions]
+"Documentos" = "󰈙 Docs"
+"Descargas" = " Dl"
+"Imágenes" = " Img"
+"Música" = "󰝚 Mus"
+"Documents" = "󰈙 Docs"
+"Downloads" = " Dl"
+
+[git_branch]
+symbol = ""
+style = "bg:surface0 fg:rose bold"
+format = " [](surface0)[ $symbol $branch ]($style)[](surface0)"
+
+[git_status]
+style = "bg:surface1 fg:amber bold"
+format = '([ [](surface1)[ $all_status$ahead_behind]($style)[](surface1)])'
+conflicted = "󰞇 "
+ahead = "⇡${count} "
+behind = "⇣${count} "
+diverged = "⇕ "
+untracked = "?${count} "
+stashed = "󰏗 "
+modified = "!${count} "
+staged = "+${count} "
+renamed = "» "
+deleted = "✘ "
+
+[python]
+symbol = ""
+style = "bg:surface0 fg:amber bold"
+format = ' [](surface0)[ $symbol ($version) ]($style)[](surface0)'
+
+[nodejs]
+symbol = ""
+style = "bg:surface0 fg:sage bold"
+format = ' [](surface0)[ $symbol ($version) ]($style)[](surface0)'
+
+[rust]
+symbol = ""
+style = "bg:surface0 fg:ember bold"
+format = ' [](surface0)[ $symbol ($version) ]($style)[](surface0)'
+
+[golang]
+symbol = ""
+style = "bg:surface0 fg:mist bold"
+format = ' [](surface0)[ $symbol ($version) ]($style)[](surface0)'
+
+[docker_context]
+symbol = ""
+style = "bg:surface0 fg:mist bold"
+format = ' [](surface0)[ $symbol $context ]($style)[](surface0)'
+
+[fill]
+symbol = " "
+
+[cmd_duration]
+min_time = 1500
+style = "bg:surface0 fg:amber bold"
+format = "[ 󰔟 $duration ]($style)"
+
+[time]
+disabled = false
+time_format = "%H:%M"
+style = "bg:surface0 fg:ash"
+format = "[ 󰥔 $time ]($style)"
+
+[character]
+success_symbol = "[❯](bold rose) "
+error_symbol = "[❯](bold ember) "
+vimcmd_symbol = "[❮](bold silver) "
