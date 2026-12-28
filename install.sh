@@ -883,7 +883,9 @@ PYEOF
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 2
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key CornerRadius 10
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDecorations true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDocks false
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurMatching true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurNonMatching false
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key WindowClasses $'kitty\norg.kde.dolphin\norg.kde.konsole'
   else
     kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
@@ -916,7 +918,7 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key noTileBorder true
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapLeft 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapRight 12
-  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapTop 12
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapTop 16
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapBottom 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapBetween 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key floatUtility true
