@@ -1240,6 +1240,7 @@ EOF
     set_foreign "['plasmashell', 'activate task manager entry $i', 'plasmashell', 'Activar entrada $i']" "@ai []"
   done
   set_foreign "['org.kde.konsole.desktop', '_launch', 'Konsole', 'Konsole']" "@ai []"
+  set_foreign "['systemsettings.desktop', '_launch', 'System Settings', 'System Settings']" "@ai []"
   set_foreign "['ksmserver', 'Lock Session', 'ksmserver', 'Bloquear sesión']" "[201326668]"
   set_foreign "['plasmashell', 'show-on-mouse-pos', 'plasmashell', 'Portapapeles']" "@ai []"
   set_foreign "['org_kde_powerdevil', 'powerProfile', 'Gestión de energía', 'Cambiar perfil']" "[16777470]"
