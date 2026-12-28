@@ -1258,11 +1258,14 @@ EOF
   done
   set_foreign "['kwin', 'Window to Previous Screen', 'KWin', 'Window to Previous Screen']" "@ai []"
   set_foreign "['kwin', 'Window to Next Screen', 'KWin', 'Window to Next Screen']" "@ai []"
+  set_foreign "['kwin', 'Show Desktop', 'KWin', 'Show Desktop']" "@ai []"
   set_foreign "['kwin', 'Edit Tiles', 'KWin', 'Editar mosaicos']" "@ai []"
 
   # Krohnkite (Meta+Shift+T para Tile Layout; Meta+T queda libre para activar/desactivar Tiling)
   set_foreign "['kwin', 'KrohnkiteTileLayout', 'KWin', 'Krohnkite: Tile Layout']" "[301989972]"
   set_foreign "['kwin', 'KrohnkiteSetMaster', 'KWin', 'Krohnkite: Set master']" "[318767108]"
+  set_foreign "['kwin', 'KrohnkiteIncrease', 'KWin', 'Krohnkite: Increase']" "[268435529]"
+  set_foreign "['kwin', 'KrohnkiteDecrease', 'KWin', 'Krohnkite: Decrease']" "[268435524]"
   set_foreign "['kwin', 'KrohnkiteRotate', 'KWin', 'Krohnkite: Rotate']" "[301989970]"
   set_foreign "['kwin', 'KrohnkiteMonocleLayout', 'KWin', 'Krohnkite: Monocle Layout']" "[301989965]"
   set_foreign "['kwin', 'KrohnkiteToggleFloat', 'KWin', 'Krohnkite: Toggle Float']" "[268435542]"

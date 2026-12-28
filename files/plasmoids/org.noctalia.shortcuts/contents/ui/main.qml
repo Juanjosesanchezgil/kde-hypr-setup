@@ -132,6 +132,7 @@ PlasmoidItem {
                     { keys: "Meta + Shift + Flechas", desc: "Mover o intercambiar ventana" },
                     { keys: "Meta + Ctrl + Flechas / HJKL", desc: "Redimensionar ventana en mosaico" },
                     { keys: "Meta + Shift + Enter", desc: "Poner ventana como principal" },
+                    { keys: "Meta + I / D", desc: "Más / menos ventanas en columna izquierda" },
                     { keys: "Meta + \\", desc: "Cambiar layout (Tile, Espiral…)" }
                 ]
             },

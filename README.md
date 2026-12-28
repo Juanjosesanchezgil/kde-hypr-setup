@@ -96,6 +96,7 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + Shift + Flechas` / `H J K L` | Mover / intercambiar ventana en tiling |
 | `Meta + Alt + Flechas` *(o `Meta + Flechas` sin tiling)* | Acoplar ventana a izquierda / derecha / arriba / abajo |
 | `Meta + Ctrl + Flechas` / `H J K L` | Redimensionar ventana en tiling |
+| `Meta + I` / `Meta + D` | Añadir / quitar ventanas en la columna izquierda (Tile) |
 | `Meta + 1..4` | Cambiar a escritorio 1..4 |
 | `Meta + Shift + 1..4` / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
 | `Ctrl + Alt + 1` / `Ctrl + Alt + 2` | Tamaño de fuente en Kitty (`9.5` / `11.5`) |
