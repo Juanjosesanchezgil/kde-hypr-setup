@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -7,7 +9,6 @@ import org.kde.plasma.private.keyboardindicator as KeyboardIndicator
 
 PlasmoidItem {
     id: root
-    preferredRepresentation: compactRepresentation
 
     KeyboardIndicator.KeyState {
         id: capsState
@@ -17,31 +18,30 @@ PlasmoidItem {
     readonly property bool capsLocked: capsState.locked
 
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
+    Plasmoid.icon: capsLocked ? "input-caps-on" : "input-caps-off"
     toolTipMainText: capsLocked ? "Bloq Mayús: ACTIVADO" : "Bloq Mayús: desactivado"
     toolTipSubText: "Haz clic para alternar"
 
-    compactRepresentation: MouseArea {
-        id: compactMouse
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        implicitWidth: 22
-        implicitHeight: 22
-        Layout.minimumWidth: 22
-        Layout.preferredWidth: 22
-        Layout.minimumHeight: 22
-        Layout.preferredHeight: 22
+    compactRepresentation: Item {
+        id: compactRoot
 
-        onClicked: capsState.lock(!capsState.locked)
+        MouseArea {
+            id: compactMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: capsState.lock(!capsState.locked)
+        }
 
         Rectangle {
             anchors.centerIn: parent
-            width: 19
-            height: 18
+            width: Math.max(18, Math.min(parent.width - 2, 22))
+            height: Math.max(16, Math.min(parent.height - 2, 20))
             radius: 5
             color: root.capsLocked
                 ? "#d9384e"
-                : (compactMouse.containsMouse ? "#2a2a33" : "transparent")
-            border.width: 1.2
+                : (compactMouse.containsMouse ? "#2a2a33" : "#1c1c22")
+            border.width: 1
             border.color: root.capsLocked
                 ? "#ff6b7f"
                 : (compactMouse.containsMouse ? "#9a9aa6" : "#686876")
@@ -55,7 +55,59 @@ PlasmoidItem {
                 font.family: "JetBrainsMono Nerd Font"
                 font.bold: true
                 font.pixelSize: 11
-                color: root.capsLocked ? "#fafafa" : "#8a8a98"
+                color: root.capsLocked ? "#fafafa" : "#a6a6b4"
+            }
+        }
+    }
+
+    fullRepresentation: Item {
+        Layout.preferredWidth: 220
+        Layout.preferredHeight: 84
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 10
+
+            Rectangle {
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+                radius: 7
+                color: root.capsLocked ? "#d9384e" : "#1e1e25"
+                border.width: 1
+                border.color: root.capsLocked ? "#ff6b7f" : "#686876"
+
+                PlasmaComponents.Label {
+                    anchors.centerIn: parent
+                    text: "A"
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.bold: true
+                    font.pixelSize: 15
+                    color: root.capsLocked ? "#fafafa" : "#a6a6b4"
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                PlasmaComponents.Label {
+                    text: "Bloq Mayús"
+                    font.bold: true
+                    font.pixelSize: 13
+                    color: "#e6e6eb"
+                }
+
+                PlasmaComponents.Label {
+                    text: root.capsLocked ? "Activado" : "Desactivado"
+                    font.pixelSize: 12
+                    color: root.capsLocked ? "#e8586b" : "#9a9aa6"
+                }
+            }
+
+            PlasmaComponents.Button {
+                text: root.capsLocked ? "Off" : "On"
+                onClicked: capsState.lock(!capsState.locked)
             }
         }
     }
