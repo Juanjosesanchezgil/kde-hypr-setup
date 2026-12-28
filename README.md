@@ -21,7 +21,7 @@ Al ejecutar `./install.sh`, el instalador:
 
 ### Software incluido (modos Completo / Solo software)
 * **Navegador y ofimática:** `brave-bin` (predeterminado + `Meta + B`), `onlyoffice-bin`.
-* **Desarrollo e IA:** `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`.
+* **Desarrollo e IA:** `github-cli` (`gh`), `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`.
 * **Contraseñas y utilidades:** `chipass`, `flatpak` *(+ `shelly-flatpak-backend` en CachyOS)*, `fuse2`.
 * **Virtualización (QEMU/KVM):** `virt-manager`, `qemu-desktop`, `libvirt`, `edk2-ovmf` *(+ `dnsmasq` en Arch puro)*, habilita `libvirtd`, añade tu usuario al grupo `libvirt`, activa el autostart de la red NAT `default` (`virbr0`) y configura las **reglas portables en UFW** (DHCP 67, DNS 53 TCP/UDP y forwarding NAT sin fijar interfaz física para funcionar en Ethernet y Wi-Fi).
 * **Gaming:**

@@ -354,6 +354,7 @@ install_user_software() {
   local app_pkgs=(
     brave-bin
     onlyoffice-bin
+    github-cli
     opencode
     opencode-desktop
     antigravity
