@@ -825,6 +825,8 @@ ronin_block = """# Ronin Noir · Tema visual Limine (pantalla completa + arranqu
 terse: yes
 verbose: no
 interface_help_hidden: yes
+interface_help_color: 9a9aa6
+interface_help_color_bright: e8586b
 interface_branding:
 wallpaper: boot():/ronin-moon-torii.jpg
 wallpaper_style: stretched
