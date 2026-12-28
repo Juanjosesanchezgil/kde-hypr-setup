@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC2
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
@@ -95,9 +96,9 @@ PlasmoidItem {
     }
 
     fullRepresentation: Item {
-        Layout.preferredWidth: 460
-        Layout.preferredHeight: 620
-        Layout.minimumWidth: 410
+        Layout.preferredWidth: 600
+        Layout.preferredHeight: 660
+        Layout.minimumWidth: 540
         Layout.minimumHeight: 460
 
         readonly property var sections: [
@@ -147,12 +148,15 @@ PlasmoidItem {
         ]
 
         PlasmaComponents.ScrollView {
+            id: scrollView
             anchors.fill: parent
             anchors.margins: 12
             clip: true
+            contentWidth: availableWidth
+            QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
             ColumnLayout {
-                width: parent.width - 8
+                width: scrollView.availableWidth - 4
                 spacing: 10
 
                 RowLayout {
@@ -176,7 +180,7 @@ PlasmoidItem {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 1
+                    Layout.preferredHeight: 1
                     color: Qt.rgba(217/255, 56/255, 78/255, 0.35)
                 }
 
@@ -209,28 +213,37 @@ PlasmoidItem {
                                 RowLayout {
                                     id: rowContent
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 10
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 12
                                     anchors.topMargin: 5
                                     anchors.bottomMargin: 5
-                                    spacing: 10
+                                    spacing: 12
 
-                                    Rectangle {
-                                        implicitWidth: keyLabel.implicitWidth + 14
-                                        implicitHeight: keyLabel.implicitHeight + 6
-                                        radius: 5
-                                        color: "#141418"
-                                        border.width: 1
-                                        border.color: Qt.rgba(217/255, 56/255, 78/255, 0.55)
+                                    Item {
+                                        Layout.preferredWidth: Math.max(215, keyBadge.width)
+                                        Layout.minimumWidth: Math.max(215, keyBadge.width)
+                                        implicitHeight: keyBadge.height
 
-                                        PlasmaComponents.Label {
-                                            id: keyLabel
-                                            anchors.centerIn: parent
-                                            text: modelData.keys
-                                            font.family: "JetBrainsMono Nerd Font"
-                                            font.bold: true
-                                            font.pixelSize: 11
-                                            color: "#e8586b"
+                                        Rectangle {
+                                            id: keyBadge
+                                            anchors.left: parent.left
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: keyLabel.implicitWidth + 14
+                                            height: keyLabel.implicitHeight + 6
+                                            radius: 5
+                                            color: "#141418"
+                                            border.width: 1
+                                            border.color: Qt.rgba(217/255, 56/255, 78/255, 0.55)
+
+                                            PlasmaComponents.Label {
+                                                id: keyLabel
+                                                anchors.centerIn: parent
+                                                text: modelData.keys
+                                                font.family: "JetBrainsMono Nerd Font"
+                                                font.bold: true
+                                                font.pixelSize: 11
+                                                color: "#e8586b"
+                                            }
                                         }
                                     }
 
