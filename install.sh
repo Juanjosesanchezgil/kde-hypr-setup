@@ -266,7 +266,7 @@ setup_btrfs_snapper_pre() {
 
   echo "==> [Btrfs] Configurando Snapper (root + home) y creando snapshots FIJOS previos..."
 
-  if [[ ! -f /etc/snapper/configs/root ]]; then
+  if ! sudo test -f /etc/snapper/configs/root; then
     sudo snapper -c root create-config /
   fi
   sudo snapper -c root set-config \
@@ -285,10 +285,10 @@ setup_btrfs_snapper_pre() {
   BTRFS_ROOT_READY=true
 
   if [[ "$home_fs" == "btrfs" ]]; then
-    if [[ ! -f /etc/snapper/configs/home ]]; then
+    if ! sudo test -f /etc/snapper/configs/home; then
       sudo snapper -c home create-config /home || true
     fi
-    if [[ -f /etc/snapper/configs/home ]]; then
+    if sudo test -f /etc/snapper/configs/home; then
       sudo snapper -c home set-config \
         ALLOW_USERS="${TARGET_USER}" \
         SYNC_ACL=yes \
@@ -401,6 +401,7 @@ install_user_software() {
     qemu-desktop
     libvirt
     edk2-ovmf
+    curl
     python
   )
 
@@ -705,6 +706,7 @@ install_kde_theme_and_config() {
   kwriteconfig6 --file kdeglobals --group General --key TerminalService kitty.desktop
 
   # Fondo en pantalla de bloqueo y ocultar controles de reproducción (privacidad)
+  kwriteconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin org.kde.image
   kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://${HOME}/.local/share/wallpapers/${wallpaper_file}"
   kwriteconfig6 --file kscreenlockerrc --group Greeter --group LnF --group General --key showMediaControls --type bool false
 
@@ -789,6 +791,9 @@ PYEOF
     printf 'kernel.printk = 3 3 3 3\n' | sudo tee /etc/sysctl.d/20-quiet-printk.conf >/dev/null
 
     sudo cp -f "${HOME}/.local/share/wallpapers/${wallpaper_file}" "${esp_root}/${wallpaper_file}"
+    if [[ "$wallpaper_file" != "ronin-moon-torii.jpg" ]]; then
+      sudo rm -f "${esp_root}/ronin-moon-torii.jpg"
+    fi
     sudo python3 - "$limine_conf" "$wallpaper_file" << 'PYEOF'
 import pathlib, sys
 
@@ -964,7 +969,7 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key noTileBorder true
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapLeft 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapRight 12
-  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapTop 16
+  kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapTop 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapBottom 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapBetween 12
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key floatUtility true
@@ -975,13 +980,31 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
 
   kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
   qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
   sleep 1
 
   # Cargar explícitamente los efectos KWin recién instalados (y recompilar desde AUR si hay desfase de ABI)
   if pacman -Qq kwin-effects-better-blur-dx >/dev/null 2>&1; then
-    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx >/dev/null 2>&1 || true
-    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect better_blur_dx >/dev/null 2>&1 || true
+    local bb_loaded
+    bb_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx 2>/dev/null || echo false)"
+    if [[ "$bb_loaded" != "true" && "$SKIP_PACKAGES" == "false" ]]; then
+      echo "    Aviso: kwin-effects-better-blur-dx tiene desfase de ABI con tu KWin actual; recompilando desde AUR..."
+      if rebuild_aur_package kwin-effects-better-blur-dx; then
+        qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+        sleep 1
+        bb_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx 2>/dev/null || echo false)"
+      fi
+    fi
+    if [[ "$bb_loaded" == "true" ]]; then
+      qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect better_blur_dx >/dev/null 2>&1 || true
+    else
+      echo "    Aviso: Better Blur DX no pudo cargarse; activando blur nativo de KWin como respaldo."
+      kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled false
+      kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+      qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+    fi
   fi
   if pacman -Qq kwin-effect-rounded-corners >/dev/null 2>&1; then
     local rc_loaded
@@ -1016,8 +1039,8 @@ for (var i = 0; i < allPanels.length; i++) {
 
 var topBar = new Panel();
 topBar.location = "top";
-topBar.height = 42;
-try { topBar.floating = true; } catch(e) {}
+topBar.height = 40;
+try { topBar.floating = false; } catch(e) {}
 try { topBar.alignment = "center"; } catch(e) {}
 try { topBar.lengthMode = "fill"; } catch(e) {}
 try { topBar.hiding = "none"; } catch(e) {}
@@ -1038,6 +1061,7 @@ function addFlexSpacer() {
     return sp;
 }
 
+addGap(8);
 topBar.addWidget("org.noctalia.hyprworkspaces");
 addGap(8);
 topBar.addWidget("org.noctalia.hyprhw");
@@ -1060,6 +1084,7 @@ tray.currentConfigGroup = ["General"];
 tray.writeConfig("hiddenItems", "org.kde.plasma.clipboard");
 addGap(15);
 topBar.addWidget("org.noctalia.shortcuts");
+addGap(8);
 EOF
 
   qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$panel_js")" >/dev/null 2>&1 || true
