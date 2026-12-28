@@ -846,7 +846,7 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Windows --key Placement Centered
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse
   kwriteconfig6 --file kwinrc --group Windows --key AutoRaise false
-  kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 0
+  kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 50
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
 
   kwriteconfig6 --file kwinrc --group Desktops --key NavigationWrapsAround true
@@ -880,8 +880,8 @@ PYEOF
     echo "    Configurando Better Blur DX (desenfoque forzado en Kitty/Dolphin/Konsole)..."
     kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled false
     kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled true
-    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurStrength 7
-    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 2
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurStrength 6
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 0
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key CornerRadius 10
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDecorations true
     kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDocks false
@@ -900,6 +900,9 @@ PYEOF
     kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_shapecornersEnabled true
     kwriteconfig6 --file kwinrc --group Round-Corners --key Size 10
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveCornerRadius 10
+    kwriteconfig6 --file kwinrc --group Round-Corners --key AnimationDuration 0
+    kwriteconfig6 --file kwinrc --group Round-Corners --key ShadowSize 0
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveShadowSize 0
     kwriteconfig6 --file kwinrc --group Round-Corners --key OutlineThickness 2.5
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineThickness 1
     kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineUseCustom true

@@ -35,7 +35,7 @@ else
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse
   kwriteconfig6 --file kwinrc --group Windows --key AutoRaise false
-  kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 0
+  kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 50
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
   qdbus6 org.kde.KWin /KWin reconfigure
   notify-send -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"
