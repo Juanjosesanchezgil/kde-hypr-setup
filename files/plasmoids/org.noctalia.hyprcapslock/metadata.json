@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Ronin Noir KDE Setup" }],
+        "Category": "System Information",
+        "Description": "Indicador de estado de Bloq Mayús para la bandeja del sistema (Ronin Noir)",
+        "EnabledByDefault": true,
+        "Icon": "input-caps-on",
+        "Id": "org.noctalia.hyprcapslock",
+        "Name": "Indicador Bloq Mayús (Ronin Noir)",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

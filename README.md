@@ -34,7 +34,7 @@ Al ejecutar `./install.sh`, el instalador:
 * **Barra superior de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
   * **Izquierda:** Workspaces `1 2 3 4` + Monitor Temperatura (`°C`) · CPU · RAM + **Música MPRIS auto-ocultable** *(solo aparece cuando hay reproducción activa, con controles en la píldora y popup con carátula)*
   * **Centro:** Tiempo en tu ubicación (detección automática + popup) + Fecha y hora con calendario popup
-  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema + **leyenda interactiva de atajos (`⌨`)**
+  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema *(con indicador de **Bloq Mayús** siempre visible)* + **leyenda interactiva de atajos (`⌨`)**
 * **Efectos KWin estilo Hyprland:**
   * **`KDE Rounded Corners`** (`kwin-effect-rounded-corners`): esquinas redondeadas de 10 px y **borde activo carmesí (`#d9384e`)** incluso en ventanas en mosaico sin barra de título.
   * **`Better Blur DX`** (`kwin-effects-better-blur-dx`): desenfoque limpio con esquinas redondeadas forzado en Kitty, Dolphin y Konsole *(con fallback automático al blur nativo si no se instala)*.
