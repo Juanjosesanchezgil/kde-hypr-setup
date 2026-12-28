@@ -32,9 +32,12 @@ Al ejecutar `./install.sh`, el instalador:
 
 ### Escritorio y tema visual (modos Completo / Solo tema KDE)
 * **Barra superior de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
-  * **Izquierda:** Workspaces `1 2 3 4` + Monitor Temperatura (`°C`) · CPU · RAM
+  * **Izquierda:** Workspaces `1 2 3 4` + Monitor Temperatura (`°C`) · CPU · RAM + **Música MPRIS auto-ocultable** *(solo aparece cuando hay reproducción activa, con controles en la píldora y popup con carátula)*
   * **Centro:** Tiempo en tu ubicación (detección automática + popup) + Fecha y hora con calendario popup
-  * **Derecha:** Audio + Micrófono interactivos + Bandeja del sistema + **leyenda interactiva de atajos (`⌨`)**
+  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema + **leyenda interactiva de atajos (`⌨`)**
+* **Efectos KWin estilo Hyprland:**
+  * **`KDE Rounded Corners`** (`kwin-effect-rounded-corners`): esquinas redondeadas de 10 px y **borde activo carmesí (`#d9384e`)** incluso en ventanas en mosaico sin barra de título.
+  * **`Better Blur DX`** (`kwin-effects-better-blur-dx`): desenfoque limpio con esquinas redondeadas forzado en Kitty, Dolphin y Konsole *(con fallback automático al blur nativo si no se instala)*.
 * **Tiling automático (`Krohnkite 0.9.9.2` incluido offline):** sin barras de título en mosaico, gaps de 12 px, `FocusFollowsMouse` al activar tiling y restauración con `Meta + Shift + T`.
 * **Buscador integrado (`KRunner` flotante):** `Meta + Espacio` / `Meta + R` / `Alt + Espacio`.
 * **Terminal (`Kitty` + `Fish` + `Starship`)** con perfiles de fuente rápidos (`Ctrl+Alt+1` = `9.5` para 14.6", `Ctrl+Alt+2` = `11.5` para 34").

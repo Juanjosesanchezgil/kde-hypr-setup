@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Ronin Noir KDE Setup" }],
+        "Category": "Multimedia",
+        "Description": "Píldora auto-ocultable de reproducción multimedia MPRIS (Ronin Noir)",
+        "Icon": "media-playback-start",
+        "Id": "org.noctalia.hyprmedia",
+        "Name": "Música Hypr (Ronin Noir)",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

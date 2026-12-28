@@ -322,12 +322,13 @@ install_theme_dependencies() {
     return 0
   fi
 
-  echo "==> [Paquetes tema] Instalando fuentes, iconos, cursor y terminal..."
+  echo "==> [Paquetes tema] Instalando fuentes, iconos, cursor, terminal y efectos KWin..."
   local theme_pkgs=(
     inter-font
     ttf-jetbrains-mono-nerd
     tela-circle-icon-theme-dracula
     bibata-cursor-theme
+    kwin-effect-rounded-corners
     kitty
     starship
     fish
@@ -342,6 +343,10 @@ install_theme_dependencies() {
   fi
 
   install_packages_smart "${theme_pkgs[@]}"
+
+  # Better Blur DX (AUR): se instala aparte para no bloquear el resto si cambia ABI de KWin
+  echo "    -> Intentando instalar Better Blur DX (kwin-effects-better-blur-dx)..."
+  install_packages_smart kwin-effects-better-blur-dx || true
 }
 
 install_user_software() {
@@ -833,14 +838,50 @@ PYEOF
   gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
     --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager navigationWrappingAround '<true>' >/dev/null 2>&1 || true
 
-  kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
   kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
   kwriteconfig6 --file kwinrc --group Plugins --key slideEnabled true
   kwriteconfig6 --file kwinrc --group Plugins --key scaleEnabled true
   kwriteconfig6 --file kwinrc --group Plugins --key overviewEnabled true
-  kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 5
-  kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 0
   kwriteconfig6 --file kwinrc --group Tiling --key padding 10
+
+  # Better Blur DX (si quedó instalado); si no, mantener blur nativo de KWin
+  if pacman -Qq kwin-effects-better-blur-dx >/dev/null 2>&1; then
+    echo "    Configurando Better Blur DX (desenfoque forzado en Kitty/Dolphin/Konsole)..."
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled false
+    kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurStrength 7
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key NoiseStrength 2
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key CornerRadius 10
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurDecorations true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key BlurMatching true
+    kwriteconfig6 --file kwinrc --group Effect-better-blur-dx --key WindowClasses $'kitty\norg.kde.dolphin\norg.kde.konsole'
+  else
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
+    kwriteconfig6 --file kwinrc --group Effect-blur --key BlurStrength 5
+    kwriteconfig6 --file kwinrc --group Effect-blur --key NoiseStrength 0
+  fi
+
+  # KDE Rounded Corners: esquinas redondeadas 10px + borde activo carmesí estilo Hyprland
+  if pacman -Qq kwin-effect-rounded-corners >/dev/null 2>&1; then
+    echo "    Configurando KDE Rounded Corners (esquinas 10px + borde activo carmesí)..."
+    kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_shapecornersEnabled true
+    kwriteconfig6 --file kwinrc --group Round-Corners --key Size 10
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveCornerRadius 10
+    kwriteconfig6 --file kwinrc --group Round-Corners --key OutlineThickness 1.5
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineThickness 1
+    kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineUseCustom true
+    kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineUsePalette false
+    kwriteconfig6 --file kwinrc --group Round-Corners --key OutlineColor "217,56,78"
+    kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineAlpha 235
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineUseCustom true
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineUsePalette false
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineColor "52,52,63"
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineAlpha 175
+    kwriteconfig6 --file kwinrc --group Round-Corners --key DisableRoundTile false
+    kwriteconfig6 --file kwinrc --group Round-Corners --key DisableOutlineTile false
+    kwriteconfig6 --file kwinrc --group Round-Corners --key DisableRoundFullScreen true
+    kwriteconfig6 --file kwinrc --group Round-Corners --key DisableOutlineFullScreen true
+  fi
 
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key noTileBorder true
   kwriteconfig6 --file kwinrc --group Script-krohnkite --key screenGapLeft 12
@@ -859,8 +900,18 @@ PYEOF
   qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   sleep 1
 
+  local has_battery=false
+  if compgen -G "/sys/class/power_supply/BAT*" >/dev/null 2>&1 || \
+     (command -v upower >/dev/null 2>&1 && upower -e 2>/dev/null | grep -qi "battery"); then
+    has_battery=true
+    echo "    Batería detectada: se añadirá la píldora de batería y perfiles de energía."
+  else
+    echo "    Sin batería detectada: se omite la píldora de batería en la barra."
+  fi
+
   local panel_js="/tmp/kde_hypr_install_panel.js"
-  cat << 'EOF' > "$panel_js"
+  printf 'var hasBattery = %s;\n' "$has_battery" > "$panel_js"
+  cat << 'EOF' >> "$panel_js"
 var allPanels = panels();
 for (var i = 0; i < allPanels.length; i++) {
     allPanels[i].remove();
@@ -893,6 +944,7 @@ function addFlexSpacer() {
 topBar.addWidget("org.noctalia.hyprworkspaces");
 addGap(8);
 topBar.addWidget("org.noctalia.hyprhw");
+topBar.addWidget("org.noctalia.hyprmedia");
 
 addFlexSpacer();
 topBar.addWidget("org.noctalia.hyprweather");
@@ -900,6 +952,10 @@ addGap(8);
 topBar.addWidget("org.noctalia.hyprclock");
 addFlexSpacer();
 
+if (hasBattery) {
+    topBar.addWidget("org.noctalia.hyprbattery");
+    addGap(8);
+}
 topBar.addWidget("org.noctalia.hypraudio");
 addGap(15);
 var tray = topBar.addWidget("org.kde.plasma.systemtray");
