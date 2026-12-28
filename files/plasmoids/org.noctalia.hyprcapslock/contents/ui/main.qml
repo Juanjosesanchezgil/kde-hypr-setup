@@ -6,13 +6,36 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.private.keyboardindicator as KeyboardIndicator
+import org.kde.plasma.workspace.dbus as DBus
 
 PlasmoidItem {
     id: root
 
+    property bool ready: false
+
+    Timer {
+        interval: 800
+        running: true
+        repeat: false
+        onTriggered: root.ready = true
+    }
+
     KeyboardIndicator.KeyState {
         id: capsState
         key: Qt.Key_CapsLock
+        onLockedChanged: {
+            if (!root.ready) return;
+            DBus.SessionBus.asyncCall({
+                service: "org.kde.plasmashell",
+                path: "/org/kde/osdService",
+                iface: "org.kde.osdService",
+                member: "showText",
+                arguments: [
+                    locked ? "input-caps-on" : "input-caps-off",
+                    locked ? "Bloq Mayús activado" : "Bloq Mayús desactivado"
+                ]
+            });
+        }
     }
 
     readonly property bool capsLocked: capsState.locked
