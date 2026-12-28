@@ -696,8 +696,9 @@ install_kde_theme_and_config() {
   kwriteconfig6 --file kdeglobals --group General --key TerminalApplication kitty
   kwriteconfig6 --file kdeglobals --group General --key TerminalService kitty.desktop
 
-  # Fondo en pantalla de bloqueo
+  # Fondo en pantalla de bloqueo y ocultar controles de reproducción (privacidad)
   kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg"
+  kwriteconfig6 --file kscreenlockerrc --group Greeter --group LnF --group General --key showMediaControls --type bool false
 
   # Sincronizar pantalla de login (Plasma Login Manager) con Ronin Noir y el mismo fondo
   if id plasmalogin >/dev/null 2>&1 || [[ -f /etc/plasmalogin.conf ]]; then
