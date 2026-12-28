@@ -1250,10 +1250,14 @@ EOF
   set_foreign "['kwin', 'Window Quick Tile Bottom', 'KWin', 'Window Quick Tile Bottom']" "[419430421]"
   for dir in Left Right; do
     set_foreign "['kwin', 'Switch One Desktop to the $dir', 'KWin', 'Switch One Desktop to the $dir']" "@ai []"
+    set_foreign "['kwin', 'Window One Screen to the $dir', 'KWin', 'Window One Screen to the $dir']" "@ai []"
   done
   for dir in Up Down; do
     set_foreign "['kwin', 'Switch One Desktop $dir', 'KWin', 'Switch One Desktop $dir']" "@ai []"
+    set_foreign "['kwin', 'Window One Screen $dir', 'KWin', 'Window One Screen $dir']" "@ai []"
   done
+  set_foreign "['kwin', 'Window to Previous Screen', 'KWin', 'Window to Previous Screen']" "@ai []"
+  set_foreign "['kwin', 'Window to Next Screen', 'KWin', 'Window to Next Screen']" "@ai []"
   set_foreign "['kwin', 'Edit Tiles', 'KWin', 'Editar mosaicos']" "@ai []"
 
   # Krohnkite (Meta+Shift+T para Tile Layout; Meta+T queda libre para activar/desactivar Tiling)
