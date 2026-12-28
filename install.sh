@@ -759,12 +759,19 @@ for entry in (src / "cursors").iterdir():
     "Inherits=hicolor\n"
 )
 PYEOF
+    # Instalar también en ~/.icons y /usr/share/icons ANTES de plasma-apply-cursortheme (libxcursor/Plasma 6)
+    mkdir -p "${HOME}/.icons"
+    ln -sfn "${HOME}/.local/share/icons/RoninNoir-Crimson" "${HOME}/.icons/RoninNoir-Crimson"
+    sudo rm -rf /usr/share/icons/RoninNoir-Crimson
+    sudo cp -a "${HOME}/.local/share/icons/RoninNoir-Crimson" /usr/share/icons/RoninNoir-Crimson
     cursor_theme="RoninNoir-Crimson"
   fi
 
   echo "==> [Tema 3/5] Aplicando tema visual Ronin Noir, fuentes, iconos, cursor, login y arranque..."
   plasma-apply-desktoptheme RoninNoirBar || true
   plasma-apply-colorscheme RoninNoir || true
+  kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$cursor_theme"
+  kwriteconfig6 --file kcminputrc --group Mouse --key cursorSize 24
   plasma-apply-cursortheme "$cursor_theme" --size 24 || true
   plasma-apply-wallpaperimage "${HOME}/.local/share/wallpapers/${wallpaper_file}" || true
 
@@ -789,10 +796,6 @@ PYEOF
     echo "    Aplicando fondo y tema Ronin Noir a la pantalla de login (plasmalogin)..."
     sudo install -Dm644 "${HOME}/.local/share/wallpapers/${wallpaper_file}" "/usr/share/wallpapers/${wallpaper_file}"
     sudo install -Dm644 "${HOME}/.local/share/color-schemes/RoninNoir.colors" /usr/share/color-schemes/RoninNoir.colors
-    if [[ -d "${HOME}/.local/share/icons/RoninNoir-Crimson" ]]; then
-      sudo rm -rf /usr/share/icons/RoninNoir-Crimson
-      sudo cp -a "${HOME}/.local/share/icons/RoninNoir-Crimson" /usr/share/icons/RoninNoir-Crimson
-    fi
     sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --key WallpaperPluginId org.kde.image
     sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file:///usr/share/wallpapers/${wallpaper_file}"
     if id plasmalogin >/dev/null 2>&1; then
