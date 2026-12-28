@@ -800,6 +800,10 @@ PYEOF
   echo "==> [Tema 3/5] Aplicando tema visual Ronin Noir, fuentes, iconos, cursor, login y arranque..."
   plasma-apply-desktoptheme RoninNoirBar || true
   plasma-apply-colorscheme RoninNoir || true
+  # Forzar recarga real de caché de cursores en KWin si RoninNoir-Crimson ya estaba activo
+  if [[ "$cursor_theme" == "RoninNoir-Crimson" ]]; then
+    plasma-apply-cursortheme breeze_cursors --size 24 >/dev/null 2>&1 || true
+  fi
   kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme "$cursor_theme"
   kwriteconfig6 --file kcminputrc --group Mouse --key cursorSize 24
   plasma-apply-cursortheme "$cursor_theme" --size 24 || true
