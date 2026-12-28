@@ -717,7 +717,13 @@ import pathlib, sys
 conf = pathlib.Path(sys.argv[1])
 branding = sys.argv[2]
 lines = conf.read_text().splitlines(keepends=True)
-split_idx = next((i for i, l in enumerate(lines) if l.lstrip().startswith("/")), len(lines))
+split_idx = next(
+    (
+        i for i, l in enumerate(lines)
+        if l.lstrip().startswith("/") or l.lstrip().startswith("comment: machine-id=")
+    ),
+    len(lines),
+)
 header_lines, entries_lines = lines[:split_idx], lines[split_idx:]
 
 style_prefixes = (
@@ -730,7 +736,16 @@ style_prefixes = (
     "term_palette:", "term_palette_bright:",
     "term_margin:", "term_margin_gradient:",
 )
-kept = [l for l in header_lines if not l.strip().startswith("# Ronin Noir") and not any(l.strip().startswith(p) for p in style_prefixes)]
+comment_prefixes = (
+    "# Ronin Noir",
+    "# CachyOS Limine theme",
+    "# Author: diegons490",
+)
+kept = [
+    l for l in header_lines
+    if not any(l.strip().startswith(c) for c in comment_prefixes)
+    and not any(l.strip().startswith(p) for p in style_prefixes)
+]
 while kept and kept[-1].strip() == "":
     kept.pop()
 
