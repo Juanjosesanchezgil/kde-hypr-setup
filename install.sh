@@ -685,11 +685,13 @@ install_kde_theme_and_config() {
 
   rm -f "${HOME}/.config/fish/functions/fish_prompt.fish" "${HOME}/.config/fish/functions/fish_right_prompt.fish"
 
+  local wallpaper_file="ronin-crimson-peaks.jpg"
+
   echo "==> [Tema 3/5] Aplicando tema visual Ronin Noir, fuentes, iconos, cursor, login y arranque..."
   plasma-apply-desktoptheme RoninNoirBar || true
   plasma-apply-colorscheme RoninNoir || true
   plasma-apply-cursortheme Bibata-Modern-Classic --size 24 || true
-  plasma-apply-wallpaperimage "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" || true
+  plasma-apply-wallpaperimage "${HOME}/.local/share/wallpapers/${wallpaper_file}" || true
 
   kwriteconfig6 --file kdeglobals --group Icons --key Theme Tela-circle-dracula-dark
   kwriteconfig6 --file kdeglobals --group General --key font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
@@ -703,16 +705,16 @@ install_kde_theme_and_config() {
   kwriteconfig6 --file kdeglobals --group General --key TerminalService kitty.desktop
 
   # Fondo en pantalla de bloqueo y ocultar controles de reproducción (privacidad)
-  kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg"
+  kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://${HOME}/.local/share/wallpapers/${wallpaper_file}"
   kwriteconfig6 --file kscreenlockerrc --group Greeter --group LnF --group General --key showMediaControls --type bool false
 
   # Sincronizar pantalla de login (Plasma Login Manager) con Ronin Noir y el mismo fondo
   if id plasmalogin >/dev/null 2>&1 || [[ -f /etc/plasmalogin.conf ]]; then
     echo "    Aplicando fondo y tema Ronin Noir a la pantalla de login (plasmalogin)..."
-    sudo install -Dm644 "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" /usr/share/wallpapers/ronin-moon-torii.jpg
+    sudo install -Dm644 "${HOME}/.local/share/wallpapers/${wallpaper_file}" "/usr/share/wallpapers/${wallpaper_file}"
     sudo install -Dm644 "${HOME}/.local/share/color-schemes/RoninNoir.colors" /usr/share/color-schemes/RoninNoir.colors
     sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --key WallpaperPluginId org.kde.image
-    sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file:///usr/share/wallpapers/ronin-moon-torii.jpg"
+    sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file:///usr/share/wallpapers/${wallpaper_file}"
     if id plasmalogin >/dev/null 2>&1; then
       local pl_home
       pl_home="$(getent passwd plasmalogin | cut -d: -f6)"
@@ -786,11 +788,12 @@ PYEOF
 
     printf 'kernel.printk = 3 3 3 3\n' | sudo tee /etc/sysctl.d/20-quiet-printk.conf >/dev/null
 
-    sudo cp -f "${HOME}/.local/share/wallpapers/ronin-moon-torii.jpg" "${esp_root}/ronin-moon-torii.jpg"
-    sudo python3 - "$limine_conf" << 'PYEOF'
+    sudo cp -f "${HOME}/.local/share/wallpapers/${wallpaper_file}" "${esp_root}/${wallpaper_file}"
+    sudo python3 - "$limine_conf" "$wallpaper_file" << 'PYEOF'
 import pathlib, sys
 
 conf = pathlib.Path(sys.argv[1])
+wallpaper_name = sys.argv[2]
 lines = conf.read_text().splitlines(keepends=True)
 split_idx = next(
     (
@@ -827,14 +830,14 @@ while kept and kept[-1].strip() == "":
     kept.pop()
 
 # Nota Limine: en term_background (TTRRGGBB), TT=ff es 100% transparente (fondo a pantalla completa sin caja oscura)
-ronin_block = """# Ronin Noir · Tema visual Limine (pantalla completa + arranque limpio)
+ronin_block = f"""# Ronin Noir · Tema visual Limine (pantalla completa + arranque limpio)
 terse: yes
 verbose: no
 interface_help_hidden: yes
 interface_help_color: 9a9aa6
 interface_help_color_bright: e8586b
 interface_branding:
-wallpaper: boot():/ronin-moon-torii.jpg
+wallpaper: boot():/{wallpaper_name}
 wallpaper_style: stretched
 backdrop: 141418
 term_background: ffffffff
