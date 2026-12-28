@@ -206,6 +206,36 @@ install_packages_smart() {
   fi
 }
 
+# Fuerza la recompilación desde AUR de un paquete (útil cuando un efecto C++ de KWin no coincide en ABI)
+rebuild_aur_package() {
+  local pkg="$1"
+  if [[ -z "$AUR_HELPER" ]]; then
+    if command -v shelly >/dev/null 2>&1; then
+      AUR_HELPER="shelly"
+    elif command -v paru >/dev/null 2>&1; then
+      AUR_HELPER="paru"
+    elif command -v yay >/dev/null 2>&1; then
+      AUR_HELPER="yay"
+    fi
+  fi
+
+  case "$AUR_HELPER" in
+    shelly)
+      shelly install aur --no-confirm "$pkg" || return 1
+      ;;
+    paru)
+      paru -S --rebuild --noconfirm "$pkg" || return 1
+      ;;
+    yay)
+      yay -S --rebuild --noconfirm "$pkg" || return 1
+      ;;
+    *)
+      echo "Aviso: instala/recompila manualmente desde AUR: ${pkg}"
+      return 1
+      ;;
+  esac
+}
+
 # ------------------------------------------------------------------------------
 # Btrfs / Snapper (red de seguridad antes y después)
 # ------------------------------------------------------------------------------
@@ -867,16 +897,16 @@ PYEOF
     kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_shapecornersEnabled true
     kwriteconfig6 --file kwinrc --group Round-Corners --key Size 10
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveCornerRadius 10
-    kwriteconfig6 --file kwinrc --group Round-Corners --key OutlineThickness 1.5
+    kwriteconfig6 --file kwinrc --group Round-Corners --key OutlineThickness 2.5
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineThickness 1
     kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineUseCustom true
     kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineUsePalette false
     kwriteconfig6 --file kwinrc --group Round-Corners --key OutlineColor "217,56,78"
-    kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineAlpha 235
+    kwriteconfig6 --file kwinrc --group Round-Corners --key ActiveOutlineAlpha 255
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineUseCustom true
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineUsePalette false
     kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineColor "52,52,63"
-    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineAlpha 175
+    kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveOutlineAlpha 160
     kwriteconfig6 --file kwinrc --group Round-Corners --key DisableRoundTile false
     kwriteconfig6 --file kwinrc --group Round-Corners --key DisableOutlineTile false
     kwriteconfig6 --file kwinrc --group Round-Corners --key DisableRoundFullScreen true
@@ -899,6 +929,25 @@ PYEOF
   kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
   qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   sleep 1
+
+  # Cargar explícitamente los efectos KWin recién instalados (y recompilar desde AUR si hay desfase de ABI)
+  if pacman -Qq kwin-effects-better-blur-dx >/dev/null 2>&1; then
+    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx >/dev/null 2>&1 || true
+    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect better_blur_dx >/dev/null 2>&1 || true
+  fi
+  if pacman -Qq kwin-effect-rounded-corners >/dev/null 2>&1; then
+    local rc_loaded
+    rc_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners 2>/dev/null || echo false)"
+    if [[ "$rc_loaded" != "true" && "$SKIP_PACKAGES" == "false" ]]; then
+      echo "    Aviso: kwin-effect-rounded-corners del repo tiene desfase de ABI con tu KWin actual; recompilando desde AUR..."
+      if rebuild_aur_package kwin-effect-rounded-corners; then
+        qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+        sleep 1
+        qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+      fi
+    fi
+    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+  fi
 
   local has_battery=false
   if compgen -G "/sys/class/power_supply/BAT*" >/dev/null 2>&1 || \
