@@ -1241,9 +1241,14 @@ EOF
   done
   set_foreign "['org.kde.konsole.desktop', '_launch', 'Konsole', 'Konsole']" "@ai []"
   set_foreign "['systemsettings.desktop', '_launch', 'System Settings', 'System Settings']" "@ai []"
+  set_foreign "['org.kde.spectacle.desktop', 'RecordRegion', 'Spectacle', 'RecordRegion']" "@ai []"
   set_foreign "['ksmserver', 'Lock Session', 'ksmserver', 'Bloquear sesión']" "[201326668]"
   set_foreign "['plasmashell', 'show-on-mouse-pos', 'plasmashell', 'Portapapeles']" "@ai []"
+  set_foreign "['plasmashell', 'manage activities', 'plasmashell', 'manage activities']" "@ai []"
   set_foreign "['org_kde_powerdevil', 'powerProfile', 'Gestión de energía', 'Cambiar perfil']" "[16777470]"
+  for dir in Left Right Up Down; do
+    set_foreign "['kwin', 'Switch Window $dir', 'KWin', 'Switch Window $dir']" "@ai []"
+  done
   # Acoplado rápido de KWin (izquierda/derecha/arriba/abajo) en Meta+Alt+Flechas mientras el tiling está activo
   set_foreign "['kwin', 'Window Quick Tile Left', 'KWin', 'Window Quick Tile Left']" "[419430418]"
   set_foreign "['kwin', 'Window Quick Tile Right', 'KWin', 'Window Quick Tile Right']" "[419430420]"
