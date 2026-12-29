@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Asistente interactivo para montar particiones internas de forma permanente en /etc/fstab."""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SUPPORTED_FS = {"btrfs", "ext4", "ext3", "xfs", "ntfs", "exfat", "f2fs"}
+
+# GUIDs / MBR IDs de particiones de sistema/arranque/recuperación que no deben tocarse
+IGNORED_PARTTYPES = {
+    "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",  # EFI System Partition
+    "e3c9e316-0b5c-4db8-817d-f92df00215ae",  # Microsoft Reserved (MSR)
+    "de94bba4-06d1-4d40-a16a-bfd50179d6ac",  # Windows Recovery Environment
+    "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f",  # Linux Swap
+    "21686148-6449-6e6f-744e-656564454649",  # BIOS Boot
+    "0xef",  # MBR EFI
+    "0x82",  # MBR Linux Swap
+    "0x27",  # MBR Windows Recovery
+}
+
+IGNORED_DISK_PREFIXES = ("zram", "loop", "sr", "fd", "ram")
+
+FORBIDDEN_MOUNTPOINTS = {
+    "/", "/boot", "/efi", "/etc", "/usr", "/var", "/home",
+    "/bin", "/sbin", "/lib", "/lib64", "/proc", "/sys", "/dev", "/run", "/tmp",
+}
+
+MIN_SIZE_BYTES = 1024 * 1024 * 1024  # 1 GiB (filtra particiones diminutas de arranque/firmware)
+
+
+def human_size(num_bytes: int) -> str:
+    value = float(num_bytes or 0)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024.0 or unit == "TiB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024.0
+    return f"{value:.1f} TiB"
+
+
+def read_fstab_entries() -> tuple[set[str], set[str]]:
+    uuids: set[str] = set()
+    mountpoints: set[str] = set()
+    fstab = Path("/etc/fstab")
+    if not fstab.is_file():
+        return uuids, mountpoints
+    for raw in fstab.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) >= 2:
+            src, mp = parts[0], parts[1]
+            if src.upper().startswith("UUID="):
+                uuids.add(src.split("=", 1)[1].strip('"').strip("'").lower())
+            mountpoints.add(os.path.normpath(mp))
+    return uuids, mountpoints
+
+
+def detect_candidates() -> list[dict]:
+    cmd = [
+        "lsblk", "-J", "-b", "-o",
+        "NAME,PATH,TYPE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,UUID,SIZE,MOUNTPOINTS,RM,HOTPLUG,TRAN",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        return []
+
+    data = json.loads(res.stdout or "{}")
+    fstab_uuids, _ = read_fstab_entries()
+    candidates: list[dict] = []
+
+    def walk(
+        nodes: list[dict],
+        parent_removable: bool = False,
+        parent_usb: bool = False,
+        disk_has_win_meta: bool = False,
+    ) -> None:
+        for node in nodes:
+            name = (node.get("name") or "").lower()
+            if any(name.startswith(p) for p in IGNORED_DISK_PREFIXES):
+                continue
+
+            rm = bool(node.get("rm")) or bool(node.get("hotplug")) or parent_removable
+            tran = (node.get("tran") or "").lower()
+            is_usb = (tran == "usb") or parent_usb
+
+            children = node.get("children") or []
+            child_win_meta = disk_has_win_meta or any(
+                (c.get("parttype") or "").lower() in (
+                    "e3c9e316-0b5c-4db8-817d-f92df00215ae",  # Microsoft Reserved (MSR)
+                    "de94bba4-06d1-4d40-a16a-bfd50179d6ac",  # Windows Recovery
+                )
+                for c in children
+            )
+            if children:
+                walk(children, rm, is_usb, child_win_meta)
+
+            if rm or is_usb:
+                continue
+
+            dev_type = (node.get("type") or "").lower()
+            if dev_type not in ("part", "crypt", "lvm"):
+                continue
+
+            fstype = (node.get("fstype") or "").lower()
+            if fstype not in SUPPORTED_FS:
+                continue
+
+            uuid = (node.get("uuid") or "").strip()
+            if not uuid or uuid.lower() in fstab_uuids:
+                continue
+
+            parttype = (node.get("parttype") or "").lower()
+            if parttype in IGNORED_PARTTYPES:
+                continue
+
+            size = int(node.get("size") or 0)
+            if size < MIN_SIZE_BYTES:
+                continue
+
+            mps = [m for m in (node.get("mountpoints") or []) if m]
+            if mps:
+                continue
+
+            label = (node.get("label") or "").strip()
+            partlabel = (node.get("partlabel") or "").strip()
+            hint = ""
+            if fstype == "ntfs":
+                low_lbl = f"{label} {partlabel}".lower()
+                if any(w in low_lbl for w in ("windows", "system", "sistema", "recovery", "recupera", "boot", "win10", "win11")):
+                    hint = "[posible Windows]"
+                elif label.lower() in ("os", "c"):
+                    hint = "[posible Windows]"
+                elif disk_has_win_meta:
+                    hint = "[disco Windows]"
+
+            candidates.append({
+                "name": node.get("name") or "",
+                "path": node.get("path") or "",
+                "fstype": fstype,
+                "label": label,
+                "partlabel": partlabel,
+                "uuid": uuid,
+                "size": size,
+                "hint": hint,
+            })
+
+    walk(data.get("blockdevices") or [])
+    return candidates
+
+
+def suggest_mountpoint(part: dict, used_mps: set[str]) -> str:
+    raw = part["label"] or part["name"]
+    clean = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("-.")
+    if not clean:
+        clean = part["name"] or "disco"
+    base = f"/mnt/{clean}"
+    mp = base
+    idx = 2
+    while os.path.normpath(mp) in used_mps:
+        mp = f"{base}-{idx}"
+        idx += 1
+    return mp
+
+
+def fstab_options_for(fstype: str, uid: int, gid: int) -> tuple[str, str]:
+    if fstype == "btrfs":
+        return "btrfs", "defaults,noatime,compress=zstd:3,nofail"
+    if fstype in ("ext4", "ext3", "xfs", "f2fs"):
+        return fstype, "defaults,noatime,nofail"
+    if fstype == "ntfs":
+        return "ntfs3", f"uid={uid},gid={gid},rw,nofail,windows_names,iocharset=utf8"
+    if fstype == "exfat":
+        return "exfat", f"uid={uid},gid={gid},rw,nofail"
+    return fstype, "defaults,nofail"
+
+
+def print_table(candidates: list[dict]) -> None:
+    print("==> Particiones internas disponibles sin montar:")
+    print(f"  {'#':<3} {'Dispositivo':<16} {'Tamaño':<10} {'Formato':<8} {'Etiqueta / Info':<38} UUID")
+    print(f"  {'-'*3} {'-'*16} {'-'*10} {'-'*8} {'-'*38} {'-'*18}")
+    for idx, p in enumerate(candidates, 1):
+        lbl = p["label"] or "(sin etiqueta)"
+        info = f"{lbl} {p['hint']}".strip()
+        if len(info) > 38:
+            info = info[:35] + "..."
+        print(f"  {idx:<3} {p['path']:<16} {human_size(p['size']):<10} {p['fstype']:<8} {info:<38} {p['uuid']}")
+
+
+def sudo_write_fstab(content: str) -> bool:
+    res = subprocess.run(["sudo", "tee", "/etc/fstab"], input=content, text=True, stdout=subprocess.DEVNULL)
+    return res.returncode == 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Asistente interactivo para montar particiones internas en /etc/fstab."
+    )
+    parser.add_argument("--list", action="store_true", help="Solo listar particiones candidatas sin montar.")
+    parser.add_argument("--has-candidates", action="store_true", help="Sale con 0 si hay particiones candidatas, 1 si no.")
+    args = parser.parse_args()
+
+    candidates = detect_candidates()
+
+    if args.has_candidates:
+        return 0 if candidates else 1
+
+    if not candidates:
+        print("==> [Discos] No se detectaron particiones internas adicionales sin montar.")
+        return 0
+
+    print_table(candidates)
+    if args.list:
+        return 0
+
+    if not sys.stdin.isatty():
+        print("==> [Discos] Terminal no interactiva; ejecuta 'mount-disks' manualmente para elegir particiones.")
+        return 0
+
+    print()
+    print("    (Las particiones de sistema Windows, EFI y swap puedes omitirlas simplemente no eligiéndolas)")
+    try:
+        raw_choice = input("Elige los números a montar separados por espacio (ej: 1 3), o Enter para omitir: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\n==> [Discos] Omitido por el usuario.")
+        return 0
+
+    if not raw_choice or raw_choice.lower() in ("n", "no", "0", "q"):
+        print("==> [Discos] Sin cambios en /etc/fstab.")
+        return 0
+
+    selected_indices: list[int] = []
+    for token in re.split(r"[\s,]+", raw_choice):
+        if not token:
+            continue
+        if not token.isdigit():
+            print(f"Aviso: ignorando valor no válido '{token}'.")
+            continue
+        num = int(token)
+        if 1 <= num <= len(candidates):
+            if num not in selected_indices:
+                selected_indices.append(num)
+        else:
+            print(f"Aviso: número fuera de rango '{num}'.")
+
+    if not selected_indices:
+        print("==> [Discos] No se seleccionó ninguna partición válida. Sin cambios.")
+        return 0
+
+    # Validar sudo antes de tocar nada
+    if subprocess.run(["sudo", "-v"]).returncode != 0:
+        print("Error: se necesitan permisos sudo para actualizar /etc/fstab.", file=sys.stderr)
+        return 1
+
+    fstab_path = Path("/etc/fstab")
+    original_fstab = fstab_path.read_text(encoding="utf-8")
+    backup_path = f"/etc/fstab.bak.{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    subprocess.run(["sudo", "cp", "-a", "/etc/fstab", backup_path], check=True)
+    print(f"==> [Discos] Copia de seguridad de /etc/fstab guardada en {backup_path}")
+
+    uid = os.getuid()
+    gid = os.getgid()
+    user = os.environ.get("USER") or str(uid)
+    _, used_mps = read_fstab_entries()
+
+    mounted_any = False
+
+    for num in selected_indices:
+        part = candidates[num - 1]
+        default_mp = suggest_mountpoint(part, used_mps)
+        desc = f"{part['path']} ({part['label'] or 'sin etiqueta'}, {part['fstype']}, {human_size(part['size'])})"
+        print()
+        if part["fstype"] == "ntfs":
+            print("    Nota NTFS: si Windows tiene el 'Inicio rápido' activo, puede montarse en solo lectura.")
+            print("    Para librerías de juegos de Steam/Proton se recomienda ext4 o btrfs.")
+
+        while True:
+            try:
+                mp_in = input(f"Punto de montaje para {desc} [{default_mp}]: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\n==> [Discos] Cancelado.")
+                return 0
+            mp = os.path.normpath(mp_in or default_mp)
+            if not mp.startswith("/") or any(c.isspace() for c in mp):
+                print("    Error: la ruta debe empezar por '/' y no contener espacios (ej: /mnt/Juegos).")
+                continue
+            if mp in FORBIDDEN_MOUNTPOINTS:
+                print(f"    Error: '{mp}' es una ruta crítica del sistema. Elige otra (ej: /mnt/Datos).")
+                continue
+            if mp in used_mps:
+                print(f"    Error: '{mp}' ya está en uso en /etc/fstab. Elige otra ruta.")
+                continue
+            break
+
+        fs_type, opts = fstab_options_for(part["fstype"], uid, gid)
+        pre_fstab = fstab_path.read_text(encoding="utf-8")
+        created_dir = not os.path.exists(mp)
+
+        if created_dir:
+            subprocess.run(["sudo", "mkdir", "-p", mp], check=True)
+
+        comment = f"# Añadido por kde-hypr-setup (mount-disks) - {part['path']}"
+        if part["label"]:
+            comment += f" ({part['label']})"
+        entry = f"UUID={part['uuid']}  {mp}  {fs_type}  {opts}  0  0"
+
+        sep = "" if pre_fstab.endswith("\n") else "\n"
+        new_fstab = f"{pre_fstab}{sep}\n{comment}\n{entry}\n"
+
+        if not sudo_write_fstab(new_fstab):
+            print(f"    Error escribiendo /etc/fstab para {part['path']}.", file=sys.stderr)
+            continue
+
+        subprocess.run(["sudo", "systemctl", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        mnt_res = subprocess.run(["sudo", "mount", mp], capture_output=True, text=True)
+        if mnt_res.returncode != 0:
+            print(f"    Error al montar {part['path']} en {mp}: {(mnt_res.stderr or mnt_res.stdout).strip()}")
+            print("    -> Revirtiendo esta entrada en /etc/fstab para mantener el arranque seguro...")
+            sudo_write_fstab(pre_fstab)
+            subprocess.run(["sudo", "systemctl", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if created_dir:
+                subprocess.run(["sudo", "rmdir", mp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            continue
+
+        used_mps.add(mp)
+        mounted_any = True
+        print(f"    OK: {part['path']} montado en {mp} y guardado en /etc/fstab (con nofail).")
+
+        if part["fstype"] in ("btrfs", "ext4", "ext3", "xfs", "f2fs"):
+            try:
+                st = os.stat(mp)
+                if st.st_uid == 0:
+                    ans = input(f"    ¿Asignar propiedad de {mp} a tu usuario '{user}' para poder escribir? [S/n]: ").strip().lower()
+                    if ans in ("", "s", "si", "sí", "y", "yes"):
+                        subprocess.run(["sudo", "chown", f"{uid}:{gid}", mp], check=True)
+                        print(f"    OK: propiedad de {mp} asignada a {user}.")
+            except OSError:
+                pass
+
+    if not mounted_any:
+        # Si al final no se montó ninguna nueva entrada, limpiar backup innecesario si fstab no cambió
+        if fstab_path.read_text(encoding="utf-8") == original_fstab:
+            subprocess.run(["sudo", "rm", "-f", backup_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

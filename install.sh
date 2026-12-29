@@ -6,7 +6,7 @@ set -euo pipefail
 # Compatible con CachyOS y otras distribuciones basadas en Arch Linux
 # Uso:
 #   ./install.sh [--full | --software-only | --theme-only]
-#                [--skip-packages] [--skip-btrfs]
+#                [--skip-packages] [--skip-btrfs] [--skip-disks]
 #                [--clean-duplicates | --no-clean-duplicates]
 # ==============================================================================
 
@@ -18,6 +18,7 @@ fi
 MODE=""
 SKIP_PACKAGES=false
 SKIP_BTRFS=false
+SKIP_DISKS=false
 CLEAN_DUPLICATES=""
 
 usage() {
@@ -32,6 +33,7 @@ Modos de instalación (si no se indica ninguno, se pregunta interactivamente):
 Opciones adicionales:
   --skip-packages        No instalar paquetes (pacman/AUR/Flatpak/AppImages)
   --skip-btrfs           Omitir configuración y snapshots de Btrfs/Snapper
+  --skip-disks           Omitir asistente interactivo para montar particiones internas
   --clean-duplicates     Desinstalar apps/iconos duplicados sin preguntar
   --no-clean-duplicates  Conservar apps/iconos duplicados sin preguntar
   -h, --help             Mostrar esta ayuda
@@ -45,6 +47,7 @@ for arg in "$@"; do
     --theme-only) MODE="theme" ;;
     --skip-packages) SKIP_PACKAGES=true ;;
     --skip-btrfs) SKIP_BTRFS=true ;;
+    --skip-disks) SKIP_DISKS=true ;;
     --clean-duplicates) CLEAN_DUPLICATES="yes" ;;
     --no-clean-duplicates) CLEAN_DUPLICATES="no" ;;
     -h|--help)
@@ -413,12 +416,13 @@ install_user_software() {
       shelly-flatpak-backend
     )
   else
-    # En otras distros Arch asegurar dependencias necesarias (NAT libvirt, AUR, Btrfs GUI)
+    # En otras distros Arch asegurar dependencias necesarias (NAT libvirt, AUR, Btrfs GUI, discos)
     app_pkgs+=(
       dnsmasq
       git
       base-devel
       btrfs-assistant
+      partitionmanager
       lutris
       gamescope
       mangohud
@@ -680,7 +684,7 @@ install_kde_theme_and_config() {
     "${HOME}/.config/kitty"
 
   cp -a "${FILES_DIR}/bin/." "${HOME}/.local/bin/"
-  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling"
+  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks"
 
   sed "s|@HOME@|${HOME}|g" "${FILES_DIR}/applications/toggle-tiling.desktop" > "${HOME}/.local/share/applications/toggle-tiling.desktop"
 
@@ -1359,6 +1363,29 @@ EOF
   "${HOME}/.local/bin/kde-checkpoint" save hypr-optimized --force
 }
 
+configure_internal_disks() {
+  mkdir -p "${HOME}/.local/bin"
+  if [[ -f "${FILES_DIR}/bin/mount-disks" ]]; then
+    cp -a "${FILES_DIR}/bin/mount-disks" "${HOME}/.local/bin/mount-disks"
+    chmod +x "${HOME}/.local/bin/mount-disks"
+  fi
+
+  if [[ "$SKIP_DISKS" == "true" ]]; then
+    echo "==> [Discos] Saltando asistente de montaje de particiones (--skip-disks)."
+    return 0
+  fi
+
+  if ! command -v python3 >/dev/null 2>&1 || [[ ! -x "${HOME}/.local/bin/mount-disks" ]]; then
+    return 0
+  fi
+
+  if "${HOME}/.local/bin/mount-disks" --has-candidates; then
+    "${HOME}/.local/bin/mount-disks" || true
+  else
+    echo "==> [Discos] No se detectaron particiones internas adicionales sin montar."
+  fi
+}
+
 # ------------------------------------------------------------------------------
 # Ejecución principal
 # ------------------------------------------------------------------------------
@@ -1371,6 +1398,7 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   configure_libvirt_and_ufw
   install_flatpak_apps
   install_poe_appimages
+  configure_internal_disks
 fi
 
 if [[ "$INSTALL_THEME" == "true" ]]; then
@@ -1387,6 +1415,7 @@ echo " ¡Instalación completada! (modo: ${MODE})"
 if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   echo " - Software instalado, QEMU/libvirt + reglas UFW configurados"
   echo " - Flatpak (Path of Building) y AppImages de PoE gestionados"
+  echo " - Para montar particiones internas más adelante: ~/.local/bin/mount-disks"
   echo " - Nota: cierra sesión y vuelve a entrar para aplicar el grupo 'libvirt'"
 fi
 if [[ "$INSTALL_THEME" == "true" ]]; then

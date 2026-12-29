@@ -22,7 +22,7 @@ Al ejecutar `./install.sh`, el instalador:
 ### Software incluido (modos Completo / Solo software)
 * **Navegador y ofimática:** `brave-bin` (predeterminado + `Meta + B`), `onlyoffice-bin`.
 * **Desarrollo e IA:** `github-cli` (`gh`), `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`.
-* **Contraseñas y utilidades:** `chipass`, `flatpak` *(+ `shelly-flatpak-backend` en CachyOS)*, `fuse2`.
+* **Contraseñas y utilidades:** `chipass`, `flatpak` *(+ `shelly-flatpak-backend` en CachyOS)*, `fuse2`, y asistente interactivo **`mount-disks`** *(detecta particiones internas sin montar, permite omitir particiones de sistema Windows y añade solo las elegidas a `/etc/fstab` por `UUID` con `nofail`, backup y reversión automática si falla el montaje; más `partitionmanager` en Arch puro)*.
 * **Virtualización (QEMU/KVM):** `virt-manager` *(con lanzador `GDK_BACKEND=x11` para evitar cierres GTK3/SPICE en Wayland)*, `qemu-desktop`, `libvirt`, `edk2-ovmf` *(+ `dnsmasq` en Arch puro)*, habilita `libvirtd`, añade tu usuario al grupo `libvirt`, activa el autostart de la red NAT `default` (`virbr0`, omitiéndolo automáticamente si ya estás dentro de una VM en `192.168.122.0/24`) y configura las **reglas portables en UFW**.
 * **Gaming:**
   * En **CachyOS:** `cachyos-gaming-applications`.
@@ -67,6 +67,7 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 * `./install.sh --theme-only` — Solo tema y escritorio KDE *(ejecútalo desde una sesión gráfica activa de Plasma para aplicar la barra y los atajos en vivo)*
 * `./install.sh --skip-packages` — Aplicar configuraciones sin ejecutar `pacman`/AUR/Flatpak
 * `./install.sh --skip-btrfs` — Omitir configuración y snapshots de Snapper
+* `./install.sh --skip-disks` — Omitir el asistente interactivo de montaje de particiones internas *(ejecutable aparte cuando quieras con `~/.local/bin/mount-disks`)*
 
 ---
 
