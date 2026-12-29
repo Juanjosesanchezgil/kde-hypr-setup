@@ -837,6 +837,32 @@ PYEOF
   kwriteconfig6 --file kdeglobals --group General --key TerminalApplication kitty
   kwriteconfig6 --file kdeglobals --group General --key TerminalService kitty.desktop
 
+  # Sincronizar tema oscuro, iconos, fuente y cursor en apps GTK3/GTK4 y Flatpak
+  mkdir -p "${HOME}/.config/gtk-3.0" "${HOME}/.config/gtk-4.0"
+  local gtk_cfg
+  for gtk_cfg in "${HOME}/.config/gtk-3.0/settings.ini" "${HOME}/.config/gtk-4.0/settings.ini"; do
+    kwriteconfig6 --file "$gtk_cfg" --group Settings --key gtk-application-prefer-dark-theme --type bool true
+    kwriteconfig6 --file "$gtk_cfg" --group Settings --key gtk-icon-theme-name Tela-circle-dracula-dark
+    kwriteconfig6 --file "$gtk_cfg" --group Settings --key gtk-cursor-theme-name "$cursor_theme"
+    kwriteconfig6 --file "$gtk_cfg" --group Settings --key gtk-cursor-theme-size 24
+    kwriteconfig6 --file "$gtk_cfg" --group Settings --key gtk-font-name "Inter 10"
+  done
+  if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface icon-theme 'Tela-circle-dracula-dark' >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface cursor-theme "$cursor_theme" >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface cursor-size 24 >/dev/null 2>&1 || true
+  fi
+  if command -v flatpak >/dev/null 2>&1; then
+    flatpak override --user \
+      --filesystem=xdg-data/icons:ro \
+      --filesystem="${HOME}/.icons:ro" \
+      --filesystem=xdg-config/gtk-3.0:ro \
+      --filesystem=xdg-config/gtk-4.0:ro \
+      --env="XCURSOR_THEME=${cursor_theme}" \
+      --env=XCURSOR_SIZE=24 >/dev/null 2>&1 || true
+  fi
+
   # Fondo en pantalla de bloqueo y ocultar controles de reproducción (privacidad)
   kwriteconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin org.kde.image
   kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image "file://${HOME}/.local/share/wallpapers/${wallpaper_file}"
@@ -1388,11 +1414,72 @@ configure_internal_disks() {
   fi
 }
 
+SUDO_KEEPALIVE_PID=""
+
+cleanup_sudo_keepalive() {
+  if [[ -n "${SUDO_KEEPALIVE_PID:-}" ]]; then
+    kill "$SUDO_KEEPALIVE_PID" >/dev/null 2>&1 || true
+  fi
+}
+
+start_sudo_keepalive() {
+  echo "==> Solicitando permisos sudo una sola vez para toda la instalación..."
+  sudo -v
+  (
+    while true; do
+      sleep 50
+      sudo -n true >/dev/null 2>&1 || exit 0
+      kill -0 "$$" >/dev/null 2>&1 || exit 0
+    done
+  ) &
+  SUDO_KEEPALIVE_PID=$!
+  trap cleanup_sudo_keepalive EXIT INT TERM
+}
+
+configure_git_identity() {
+  if ! command -v git >/dev/null 2>&1 || [[ ! -t 0 ]]; then
+    return 0
+  fi
+
+  local git_name
+  git_name="$(git config --global --get user.name 2>/dev/null || true)"
+  if [[ -n "$git_name" ]]; then
+    return 0
+  fi
+
+  echo ""
+  echo "==> [Git] No tienes configurado user.name/user.email global en Git."
+  local ans=""
+  read -r -p "¿Quieres configurarlo ahora? [s/N]: " ans
+  case "${ans,,}" in
+    s|si|sí|y|yes)
+      local new_name="" new_email=""
+      read -r -p "    Nombre para Git (user.name): " new_name
+      read -r -p "    Email para Git (user.email): " new_email
+      if [[ -n "$new_name" ]]; then
+        git config --global user.name "$new_name"
+      fi
+      if [[ -n "$new_email" ]]; then
+        git config --global user.email "$new_email"
+      fi
+      git config --global init.defaultBranch main
+      echo "    OK: configuración global de Git guardada (rama por defecto: main)."
+      if command -v gh >/dev/null 2>&1 && ! gh auth status >/dev/null 2>&1; then
+        echo "    Consejo: cuando quieras conectar GitHub CLI, ejecuta 'gh auth login'."
+      fi
+      ;;
+    *)
+      echo "==> [Git] Configuración de identidad Git omitida."
+      ;;
+  esac
+}
+
 # ------------------------------------------------------------------------------
 # Ejecución principal
 # ------------------------------------------------------------------------------
 detect_distro_and_helpers
 select_install_mode
+start_sudo_keepalive
 setup_btrfs_snapper_pre
 
 if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
@@ -1401,6 +1488,7 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   install_flatpak_apps
   install_poe_appimages
   configure_internal_disks
+  configure_git_identity
   if [[ "$INSTALL_THEME" == "false" ]] && command -v kbuildsycoca6 >/dev/null 2>&1; then
     kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
   fi

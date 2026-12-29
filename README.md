@@ -21,7 +21,7 @@ Al ejecutar `./install.sh`, el instalador:
 
 ### Software incluido (modos Completo / Solo software)
 * **Navegador y ofimática:** `brave-bin` (predeterminado + `Meta + B`), `onlyoffice-bin`.
-* **Desarrollo e IA:** `github-cli` (`gh`), `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`.
+* **Desarrollo e IA:** `github-cli` (`gh`), `opencode`, `opencode-desktop`, `antigravity` *(+ `antigravity-cli` en CachyOS)*, `visual-studio-code-bin`, y configuración opcional de identidad global de Git si aún está vacía.
 * **Contraseñas y utilidades:** `chipass`, `flatpak` *(+ `shelly-flatpak-backend` en CachyOS)*, `fuse2`, y asistente interactivo **`mount-disks`** *(detecta particiones internas sin montar, permite omitir particiones de sistema Windows y añade solo las elegidas a `/etc/fstab` por `UUID` con `nofail`, backup y reversión automática si falla el montaje; más `partitionmanager` en Arch puro)*.
 * **Virtualización (QEMU/KVM):** `virt-manager` *(con lanzador `GDK_BACKEND=x11` para evitar cierres GTK3/SPICE en Wayland)*, `qemu-desktop`, `libvirt`, `edk2-ovmf` *(+ `dnsmasq` en Arch puro)*, habilita `libvirtd`, añade tu usuario al grupo `libvirt`, activa el autostart de la red NAT `default` (`virbr0`, omitiéndolo automáticamente si ya estás dentro de una VM en `192.168.122.0/24`) y configura las **reglas portables en UFW**.
 * **Gaming:**
@@ -42,7 +42,7 @@ Al ejecutar `./install.sh`, el instalador:
 * **Tiling automático (`Krohnkite 0.9.9.2` incluido offline y parcheado para descarga limpia):** sin barras de título en mosaico, gaps simétricos de 12 px, `FocusFollowsMouse` (50 ms) al activar tiling, overlays de PoE ignorados, y alternancia instantánea con `Meta + T` *(restaurando `Meta + Flechas` para acoplado rápido en modo normal)*.
 * **Buscador integrado (`KRunner` flotante):** `Meta + Espacio` / `Meta + R` / `Alt + Espacio`.
 * **Terminal (`Kitty` + `Fish` + `Starship`)** con perfiles de fuente rápidos (`Ctrl+Alt+1` = `9.5` para 14.6", `Ctrl+Alt+2` = `11.5` para 34").
-* **Tema visual completo y arranque silencioso:** paleta **`Ronin Noir`** en escritorio, pantalla de bloqueo *(sin controles multimedia)*, **Plasma Login Manager** y **Limine** *(fondo transparente a pantalla completa + arranque silencioso sin texto de consola)* con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor unificado **`RoninNoir-Crimson`** *(todos los cursores de redimensionado en carmesí `#d9384e`)*.
+* **Tema visual completo y arranque silencioso:** paleta **`Ronin Noir`** en escritorio, apps **GTK3/GTK4 y Flatpak** *(modo oscuro + iconos + cursor sincronizados)*, pantalla de bloqueo *(sin controles multimedia)*, **Plasma Login Manager** y **Limine** *(fondo transparente a pantalla completa + arranque silencioso sin texto de consola)* con `ronin-crimson-peaks.jpg` *(conservando también `ronin-moon-torii.jpg` en `files/wallpapers/`)*, fuentes `Inter` + `JetBrainsMono Nerd Font`, iconos `Tela-circle-dracula-dark` y cursor unificado **`RoninNoir-Crimson`** *(todos los cursores de redimensionado en carmesí `#d9384e`)*.
 * **Limpieza opcional de duplicados:** pregunta antes de desinstalar `alacritty`, `firefox`, `cachy-browser` o packs de iconos no usados (o usa `--clean-duplicates` / `--no-clean-duplicates`).
 
 ---
@@ -102,3 +102,14 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 | `Meta + 1..4` | Cambiar a escritorio 1..4 |
 | `Meta + Shift + 1..4` *(teclado US)* / `Meta + Ctrl + 1..4` | Enviar ventana a escritorio 1..4 |
 | `Ctrl + Alt + 1` / `Ctrl + Alt + 2` | Tamaño de fuente en Kitty (`9.5` / `11.5`) |
+
+---
+
+## Notas útiles (Dual-boot con Windows)
+
+* **Evitar desfase horario entre Linux y Windows:** Linux guarda el reloj de la placa base en UTC y Windows en hora local. La solución más limpia es indicar a Windows que use UTC ejecutando en **PowerShell como Administrador**:
+  ```powershell
+  reg add "HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\TimeZoneInformation" /v RealTimeIsUniversal /t REG_DWORD /d 1 /f
+  ```
+  *(Alternativa desde Linux si no quieres tocar Windows: `sudo timedatectl set-local-rtc 1 --adjust-system-clock`).*
+* **Particiones NTFS compartidas (`mount-disks`):** desactiva el **Inicio rápido** (*Fast Startup*) en las opciones de energía de Windows si montas discos NTFS de datos desde Linux para evitar que se monten en solo lectura. Para librerías de juegos de Steam/Proton se recomienda **Btrfs** o **ext4**.
