@@ -1152,44 +1152,52 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
 
   kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
-  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
-  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-  qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
-  sleep 1
 
-  # Cargar explícitamente los efectos KWin recién instalados (y recompilar desde AUR si hay desfase de ABI)
-  if pacman -Qq kwin-effects-better-blur-dx >/dev/null 2>&1; then
-    local bb_loaded
-    bb_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx 2>/dev/null || echo false)"
-    if [[ "$bb_loaded" != "true" && "$SKIP_PACKAGES" == "false" ]]; then
-      echo "    Aviso: kwin-effects-better-blur-dx tiene desfase de ABI con tu KWin actual; recompilando desde AUR..."
-      if rebuild_aur_package kwin-effects-better-blur-dx; then
-        qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-        sleep 1
-        bb_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx 2>/dev/null || echo false)"
-      fi
-    fi
-    if [[ "$bb_loaded" == "true" ]]; then
-      qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect better_blur_dx >/dev/null 2>&1 || true
-    else
-      echo "    Aviso: Better Blur DX no pudo cargarse; activando blur nativo de KWin como respaldo."
-      kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled false
-      kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
-      qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-    fi
+  local has_kwin_session=false
+  if command -v qdbus6 >/dev/null 2>&1 && qdbus6 org.kde.KWin /KWin >/dev/null 2>&1; then
+    has_kwin_session=true
   fi
-  if pacman -Qq kwin-effect-rounded-corners >/dev/null 2>&1; then
-    local rc_loaded
-    rc_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners 2>/dev/null || echo false)"
-    if [[ "$rc_loaded" != "true" && "$SKIP_PACKAGES" == "false" ]]; then
-      echo "    Aviso: kwin-effect-rounded-corners del repo tiene desfase de ABI con tu KWin actual; recompilando desde AUR..."
-      if rebuild_aur_package kwin-effect-rounded-corners; then
+
+  if [[ "$has_kwin_session" == "true" ]]; then
+    qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+    qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
+    sleep 1
+
+    # Cargar explícitamente los efectos KWin recién instalados (y recompilar desde AUR si hay desfase de ABI)
+    if pacman -Qq kwin-effects-better-blur-dx >/dev/null 2>&1; then
+      local bb_loaded
+      bb_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx 2>/dev/null || echo false)"
+      if [[ "$bb_loaded" != "true" && "$SKIP_PACKAGES" == "false" ]]; then
+        echo "    Aviso: kwin-effects-better-blur-dx tiene desfase de ABI con tu KWin actual; recompilando desde AUR..."
+        if rebuild_aur_package kwin-effects-better-blur-dx; then
+          qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+          sleep 1
+          bb_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect better_blur_dx 2>/dev/null || echo false)"
+        fi
+      fi
+      if [[ "$bb_loaded" == "true" ]]; then
+        qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect better_blur_dx >/dev/null 2>&1 || true
+      else
+        echo "    Aviso: Better Blur DX no pudo cargarse; activando blur nativo de KWin como respaldo."
+        kwriteconfig6 --file kwinrc --group Plugins --key better_blur_dxEnabled false
+        kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true
         qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-        sleep 1
-        qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
       fi
     fi
-    qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+    if pacman -Qq kwin-effect-rounded-corners >/dev/null 2>&1; then
+      local rc_loaded
+      rc_loaded="$(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners 2>/dev/null || echo false)"
+      if [[ "$rc_loaded" != "true" && "$SKIP_PACKAGES" == "false" ]]; then
+        echo "    Aviso: kwin-effect-rounded-corners del repo tiene desfase de ABI con tu KWin actual; recompilando desde AUR..."
+        if rebuild_aur_package kwin-effect-rounded-corners; then
+          qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+          sleep 1
+          qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+        fi
+      fi
+      qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+    fi
   fi
 
   local has_battery=false
@@ -1426,14 +1434,25 @@ start_sudo_keepalive() {
   echo "==> Solicitando permisos sudo una sola vez para toda la instalación..."
   sudo -v
   (
-    while true; do
-      sleep 50
-      sudo -n true >/dev/null 2>&1 || exit 0
-      kill -0 "$$" >/dev/null 2>&1 || exit 0
+    sleep_pid=""
+    trap '[[ -n "$sleep_pid" ]] && kill "$sleep_pid" 2>/dev/null || true; exit 0' TERM INT
+    while kill -0 "$$" 2>/dev/null; do
+      sleep 50 &
+      sleep_pid=$!
+      wait "$sleep_pid" 2>/dev/null || exit 0
+      sudo -n true 2>/dev/null || exit 0
     done
-  ) &
+  ) </dev/null >/dev/null 2>&1 &
   SUDO_KEEPALIVE_PID=$!
   trap cleanup_sudo_keepalive EXIT INT TERM
+}
+
+sync_system_packages() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    return 0
+  fi
+  echo "==> [Sistema] Sincronizando repositorios y actualizando sistema base (pacman -Syu)..."
+  sudo pacman -Syu --noconfirm
 }
 
 configure_git_identity() {
@@ -1481,6 +1500,7 @@ detect_distro_and_helpers
 select_install_mode
 start_sudo_keepalive
 setup_btrfs_snapper_pre
+sync_system_packages
 
 if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   install_user_software
