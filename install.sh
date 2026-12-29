@@ -683,7 +683,7 @@ install_kde_theme_and_config() {
     "${HOME}/.config/fish/conf.d" \
     "${HOME}/.config/kitty"
 
-  cp -a "${FILES_DIR}/bin/." "${HOME}/.local/bin/"
+  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${HOME}/.local/bin/"
   chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks"
 
   sed "s|@HOME@|${HOME}|g" "${FILES_DIR}/applications/toggle-tiling.desktop" > "${HOME}/.local/share/applications/toggle-tiling.desktop"
@@ -1350,15 +1350,17 @@ EOF
   fi
 
   # Recargar sesión Plasma y guardar checkpoint instalado
-  if command -v dbus-send >/dev/null 2>&1; then
-    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:0 int32:0 >/dev/null 2>&1 || true
-    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
-    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true
-    dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:5 int32:0 >/dev/null 2>&1 || true
+  if [[ "$has_plasma_session" == "true" ]]; then
+    if command -v dbus-send >/dev/null 2>&1; then
+      dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:0 int32:0 >/dev/null 2>&1 || true
+      dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
+      dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:4 int32:0 >/dev/null 2>&1 || true
+      dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:5 int32:0 >/dev/null 2>&1 || true
+    fi
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+    systemctl --user restart plasma-plasmashell.service >/dev/null 2>&1 || true
+    sleep 2
   fi
-  qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
-  systemctl --user restart plasma-plasmashell.service >/dev/null 2>&1 || true
-  sleep 2
 
   "${HOME}/.local/bin/kde-checkpoint" save hypr-optimized --force
 }
@@ -1399,6 +1401,9 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   install_flatpak_apps
   install_poe_appimages
   configure_internal_disks
+  if [[ "$INSTALL_THEME" == "false" ]] && command -v kbuildsycoca6 >/dev/null 2>&1; then
+    kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  fi
 fi
 
 if [[ "$INSTALL_THEME" == "true" ]]; then
