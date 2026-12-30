@@ -67,6 +67,7 @@ FILES_DIR="${SCRIPT_DIR}/files"
 TARGET_USER="$(id -un)"
 BTRFS_ROOT_READY=false
 BTRFS_HOME_READY=false
+SYSTEM_SYNCED=false
 
 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
@@ -260,8 +261,9 @@ setup_btrfs_snapper_pre() {
 
   if ! command -v snapper >/dev/null 2>&1; then
     if [[ "$SKIP_PACKAGES" == "false" ]]; then
-      echo "==> [Btrfs] Instalando snapper para snapshots Btrfs..."
-      sudo pacman -S --needed --noconfirm snapper
+      echo "==> [Btrfs] Sincronizando sistema e instalando snapper para snapshots Btrfs..."
+      sudo pacman -Syu --needed --noconfirm snapper
+      SYSTEM_SYNCED=true
     else
       echo "==> [Btrfs] snapper no está instalado; se omite configuración Btrfs."
       return 0
@@ -271,22 +273,25 @@ setup_btrfs_snapper_pre() {
   echo "==> [Btrfs] Configurando Snapper (root + home) y creando snapshots FIJOS previos..."
 
   if ! sudo test -f /etc/snapper/configs/root; then
-    sudo snapper -c root create-config /
+    sudo snapper -c root create-config / || \
+      echo "    Aviso: no se pudo crear la configuración de Snapper para '/' (¿existe /.snapshots previo?)."
   fi
-  sudo snapper -c root set-config \
-    TIMELINE_CREATE=yes \
-    TIMELINE_CLEANUP=yes \
-    TIMELINE_LIMIT_HOURLY=4 \
-    TIMELINE_LIMIT_DAILY=5 \
-    TIMELINE_LIMIT_WEEKLY=2 \
-    TIMELINE_LIMIT_MONTHLY=1 \
-    TIMELINE_LIMIT_YEARLY=0 \
-    NUMBER_CLEANUP=yes \
-    NUMBER_LIMIT=15 \
-    NUMBER_LIMIT_IMPORTANT=10 \
-    SPACE_LIMIT=0.5 \
-    FREE_LIMIT=0.2
-  BTRFS_ROOT_READY=true
+  if sudo test -f /etc/snapper/configs/root; then
+    sudo snapper -c root set-config \
+      TIMELINE_CREATE=yes \
+      TIMELINE_CLEANUP=yes \
+      TIMELINE_LIMIT_HOURLY=4 \
+      TIMELINE_LIMIT_DAILY=5 \
+      TIMELINE_LIMIT_WEEKLY=2 \
+      TIMELINE_LIMIT_MONTHLY=1 \
+      TIMELINE_LIMIT_YEARLY=0 \
+      NUMBER_CLEANUP=yes \
+      NUMBER_LIMIT=15 \
+      NUMBER_LIMIT_IMPORTANT=10 \
+      SPACE_LIMIT=0.5 \
+      FREE_LIMIT=0.2
+    BTRFS_ROOT_READY=true
+  fi
 
   if [[ "$home_fs" == "btrfs" ]]; then
     if ! sudo test -f /etc/snapper/configs/home; then
@@ -467,7 +472,7 @@ configure_libvirt_and_ufw() {
 
   # Reglas portables en UFW (sin fijar interfaz física para funcionar en Ethernet y Wi-Fi)
   if command -v ufw >/dev/null 2>&1; then
-    if sudo ufw status 2>/dev/null | grep -qi "active" || systemctl is-enabled ufw.service >/dev/null 2>&1; then
+    if sudo env LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active' || systemctl is-enabled ufw.service >/dev/null 2>&1; then
       echo "    -> Aplicando reglas UFW para virbr0 (DHCP 67, DNS 53, NAT forwarding)..."
       sudo ufw allow in on virbr0 to any port 67 proto udp comment "libvirt DHCP" >/dev/null || true
       sudo ufw allow in on virbr0 from 192.168.122.0/24 to 192.168.122.1 port 53 proto udp comment "libvirt DNS UDP" >/dev/null || true
@@ -811,6 +816,8 @@ PYEOF
     ln -sfn "${HOME}/.local/share/icons/RoninNoir-Crimson" "${HOME}/.icons/RoninNoir-Crimson"
     sudo rm -rf /usr/share/icons/RoninNoir-Crimson
     sudo cp -a "${HOME}/.local/share/icons/RoninNoir-Crimson" /usr/share/icons/RoninNoir-Crimson
+    sudo chown -R root:root /usr/share/icons/RoninNoir-Crimson
+    sudo chmod -R a+rX /usr/share/icons/RoninNoir-Crimson
     cursor_theme="RoninNoir-Crimson"
   fi
 
@@ -871,6 +878,9 @@ PYEOF
   # Sincronizar pantalla de login (Plasma Login Manager) con Ronin Noir y el mismo fondo
   if id plasmalogin >/dev/null 2>&1 || [[ -f /etc/plasmalogin.conf ]]; then
     echo "    Aplicando fondo y tema Ronin Noir a la pantalla de login (plasmalogin)..."
+    if [[ -f /etc/plasmalogin.conf && ! -f /etc/plasmalogin.conf.bak-original ]]; then
+      sudo cp -f /etc/plasmalogin.conf /etc/plasmalogin.conf.bak-original
+    fi
     sudo install -Dm644 "${HOME}/.local/share/wallpapers/${wallpaper_file}" "/usr/share/wallpapers/${wallpaper_file}"
     sudo install -Dm644 "${HOME}/.local/share/color-schemes/RoninNoir.colors" /usr/share/color-schemes/RoninNoir.colors
     sudo kwriteconfig6 --file /etc/plasmalogin.conf --group Greeter --key WallpaperPluginId org.kde.image
@@ -878,11 +888,13 @@ PYEOF
     if id plasmalogin >/dev/null 2>&1; then
       local pl_home
       pl_home="$(getent passwd plasmalogin | cut -d: -f6)"
-      sudo install -d -o plasmalogin -g plasmalogin "${pl_home}/.config"
-      sudo cp -f "${HOME}/.config/kdeglobals" "${pl_home}/.config/kdeglobals"
-      [[ -f "${HOME}/.config/kcminputrc" ]] && sudo cp -f "${HOME}/.config/kcminputrc" "${pl_home}/.config/kcminputrc"
-      sudo kwriteconfig6 --file "${pl_home}/.config/plasmarc" --group Theme --key name default
-      sudo chown -R plasmalogin:plasmalogin "${pl_home}/.config"
+      if [[ -n "$pl_home" && "$pl_home" != "/" ]]; then
+        sudo install -d -o plasmalogin -g plasmalogin "${pl_home}/.config"
+        sudo cp -f "${HOME}/.config/kdeglobals" "${pl_home}/.config/kdeglobals"
+        [[ -f "${HOME}/.config/kcminputrc" ]] && sudo cp -f "${HOME}/.config/kcminputrc" "${pl_home}/.config/kcminputrc"
+        sudo kwriteconfig6 --file "${pl_home}/.config/plasmarc" --group Theme --key name default
+        sudo chown -R plasmalogin:plasmalogin "${pl_home}/.config"
+      fi
     fi
   fi
 
@@ -927,6 +939,7 @@ import pathlib, re
 
 p = pathlib.Path("/etc/default/limine")
 text = p.read_text()
+active_text = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
 silent_flags = [
     "quiet",
     "splash",
@@ -935,7 +948,7 @@ silent_flags = [
     "rd.systemd.show_status=auto",
     "vt.global_cursor_default=0",
 ]
-missing = [f for f in silent_flags if re.search(rf'(^|[\s"]){re.escape(f)}($|[\s"])', text) is None]
+missing = [f for f in silent_flags if re.search(rf'(^|[\s"]){re.escape(f)}($|[\s"])', active_text) is None]
 if missing:
     line = f'KERNEL_CMDLINE[default]+=" {" ".join(missing)}"\n'
     if text and not text.endswith("\n"):
@@ -1020,7 +1033,7 @@ tmp = conf.with_suffix(".conf.tmp")
 tmp.write_text("".join(kept) + ("\n" if kept else "") + ronin_block + "".join(entries_lines))
 tmp.replace(conf)
 PYEOF
-    if grep -q '^ENABLE_ENROLL_LIMINE_CONFIG=yes' /etc/default/limine 2>/dev/null && command -v limine-enroll-config >/dev/null 2>&1; then
+    if grep -qE '^[[:space:]]*ENABLE_ENROLL_LIMINE_CONFIG=["'\'']?yes["'\'']?([[:space:]]|#|$)' /etc/default/limine 2>/dev/null && command -v limine-enroll-config >/dev/null 2>&1; then
       sudo limine-enroll-config || true
     fi
   else
@@ -1064,23 +1077,35 @@ PYEOF
 
   kwriteconfig6 --file kwinrc --group Desktops --key NavigationWrapsAround true
 
-  local current_desktops pos num first_desktop_id
-  current_desktops="$(qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count 2>/dev/null || echo 1)"
-  for pos in 1 2 3; do
-    num=$((pos + 1))
-    if (( current_desktops < num )); then
-      qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.createDesktop "$pos" "$num" >/dev/null 2>&1 || true
-      current_desktops="$num"
-    fi
-  done
-  first_desktop_id="$(kreadconfig6 --file kwinrc --group Desktops --key Id_1 2>/dev/null || true)"
-  if [[ -n "$first_desktop_id" ]]; then
-    qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.setDesktopName "$first_desktop_id" "1" >/dev/null 2>&1 || true
+  local has_kwin_session=false
+  if command -v qdbus6 >/dev/null 2>&1 && qdbus6 org.kde.KWin /KWin >/dev/null 2>&1; then
+    has_kwin_session=true
   fi
-  gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
-    --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager rows '<uint32 1>' >/dev/null 2>&1 || true
-  gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
-    --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager navigationWrappingAround '<true>' >/dev/null 2>&1 || true
+
+  if [[ "$has_kwin_session" == "true" ]]; then
+    local current_desktops pos num desktop_id
+    current_desktops="$(qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count 2>/dev/null || echo 1)"
+    for pos in 1 2 3; do
+      num=$((pos + 1))
+      if (( current_desktops < num )); then
+        qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.createDesktop "$pos" "$num" >/dev/null 2>&1 || true
+        current_desktops="$num"
+      fi
+    done
+    for num in 1 2 3 4; do
+      desktop_id="$(kreadconfig6 --file kwinrc --group Desktops --key "Id_${num}" 2>/dev/null || true)"
+      if [[ -n "$desktop_id" ]]; then
+        qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.setDesktopName "$desktop_id" "$num" >/dev/null 2>&1 || true
+      fi
+    done
+    gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
+      --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager rows '<uint32 1>' >/dev/null 2>&1 || true
+    gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
+      --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager navigationWrappingAround '<true>' >/dev/null 2>&1 || true
+  else
+    kwriteconfig6 --file kwinrc --group Desktops --key Number 4
+    kwriteconfig6 --file kwinrc --group Desktops --key Rows 1
+  fi
 
   kwriteconfig6 --file kwinrc --group Plugins --key contrastEnabled true
   kwriteconfig6 --file kwinrc --group Plugins --key slideEnabled true
@@ -1157,11 +1182,6 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
 
   kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
-
-  local has_kwin_session=false
-  if command -v qdbus6 >/dev/null 2>&1 && qdbus6 org.kde.KWin /KWin >/dev/null 2>&1; then
-    has_kwin_session=true
-  fi
 
   if [[ "$has_kwin_session" == "true" ]]; then
     qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "krohnkite" >/dev/null 2>&1 || true
@@ -1289,6 +1309,15 @@ EOF
   rm -f "$panel_js"
 
   echo "==> [Tema 5/5] Registrando atajos de teclado estilo Hyprland en vivo..."
+  local has_globalaccel=false
+  if command -v gdbus >/dev/null 2>&1 && gdbus introspect --session --dest org.kde.kglobalaccel --object-path /kglobalaccel >/dev/null 2>&1; then
+    has_globalaccel=true
+  fi
+
+  if [[ "$has_globalaccel" == "false" ]]; then
+    echo "    Aviso: org.kde.kglobalaccel no responde en D-Bus; se omite el registro de atajos en vivo."
+    echo "           Ejecuta './install.sh --theme-only --skip-packages' dentro de una sesión gráfica de Plasma."
+  else
   set_foreign() {
     gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
       --method org.kde.KGlobalAccel.setForeignShortcut "$1" "$2" >/dev/null 2>&1 || true
@@ -1389,6 +1418,10 @@ EOF
   register_desktop_shortcut "toggle-tiling.desktop" "Alternar Tiling (Krohnkite)" "[268435540]"
   if [[ -f /usr/share/applications/brave-browser.desktop ]]; then
     register_desktop_shortcut "brave-browser.desktop" "Brave Web Browser" "[268435522]"
+  fi
+  fi
+
+  if [[ -f /usr/share/applications/brave-browser.desktop ]]; then
     xdg-settings set default-web-browser brave-browser.desktop >/dev/null 2>&1 || true
   fi
 
@@ -1453,15 +1486,18 @@ start_sudo_keepalive() {
     done
   ) </dev/null >/dev/null 2>&1 &
   SUDO_KEEPALIVE_PID=$!
-  trap cleanup_sudo_keepalive EXIT INT TERM
+  trap cleanup_sudo_keepalive EXIT
+  trap 'cleanup_sudo_keepalive; exit 130' INT
+  trap 'cleanup_sudo_keepalive; exit 143' TERM
 }
 
 sync_system_packages() {
-  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+  if [[ "$SKIP_PACKAGES" == "true" || "$SYSTEM_SYNCED" == "true" ]]; then
     return 0
   fi
   echo "==> [Sistema] Sincronizando repositorios y actualizando sistema base (pacman -Syu)..."
   sudo pacman -Syu --noconfirm
+  SYSTEM_SYNCED=true
 }
 
 configure_git_identity() {
