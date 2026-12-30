@@ -34,6 +34,67 @@ FORBIDDEN_MOUNTPOINTS = {
 MIN_SIZE_BYTES = 1024 * 1024 * 1024  # 1 GiB (filtra particiones diminutas de arranque/firmware)
 
 
+def ignore_file_path() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else (Path.home() / ".config")
+    return base / "kde-hypr-setup" / "mount-disks-ignore"
+
+
+def read_ignored_uuids() -> set[str]:
+    path = ignore_file_path()
+    if not path.is_file():
+        return set()
+    uuids: set[str] = set()
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            uuids.add(line.lower())
+    return uuids
+
+
+def add_ignored_partitions(parts: list[dict]) -> int:
+    path = ignore_file_path()
+    existing = read_ignored_uuids()
+    new_lines: list[str] = []
+    for part in parts:
+        uid = (part.get("uuid") or "").strip()
+        if not uid or uid.lower() in existing:
+            continue
+        existing.add(uid.lower())
+        lbl = part.get("label") or "sin etiqueta"
+        new_lines.append(
+            f"{uid}  # {part['path']} ({lbl}, {part['fstype']}, {human_size(part['size'])})"
+        )
+    if not new_lines:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else ""
+    if not current.strip():
+        header = "# UUIDs de particiones ignoradas por mount-disks (una por línea)\n"
+        path.write_text(header + "\n".join(new_lines) + "\n", encoding="utf-8")
+    else:
+        sep = "" if current.endswith("\n") else "\n"
+        path.write_text(current + sep + "\n".join(new_lines) + "\n", encoding="utf-8")
+    return len(new_lines)
+
+
+def remove_ignored_uuid(uuid: str) -> None:
+    path = ignore_file_path()
+    if not path.is_file():
+        return
+    target = uuid.strip().lower()
+    kept: list[str] = []
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        entry = raw.split("#", 1)[0].strip().lower()
+        if entry == target:
+            continue
+        kept.append(raw)
+    if not any(line.split("#", 1)[0].strip() for line in kept):
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+
 def human_size(num_bytes: int) -> str:
     value = float(num_bytes or 0)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
@@ -62,18 +123,20 @@ def read_fstab_entries() -> tuple[set[str], set[str]]:
     return uuids, mountpoints
 
 
-def detect_candidates() -> list[dict]:
+def detect_candidates(include_ignored: bool = False) -> tuple[list[dict], int]:
     cmd = [
         "lsblk", "-J", "-b", "-o",
         "NAME,PATH,TYPE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,UUID,SIZE,MOUNTPOINTS,RM,HOTPLUG,TRAN",
     ]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
-        return []
+        return [], 0
 
     data = json.loads(res.stdout or "{}")
     fstab_uuids, _ = read_fstab_entries()
+    ignored_uuids = read_ignored_uuids()
     candidates: list[dict] = []
+    ignored_count = 0
 
     def walk(
         nodes: list[dict],
@@ -81,6 +144,7 @@ def detect_candidates() -> list[dict]:
         parent_usb: bool = False,
         disk_has_win_meta: bool = False,
     ) -> None:
+        nonlocal ignored_count
         for node in nodes:
             name = (node.get("name") or "").lower()
             if any(name.startswith(p) for p in IGNORED_DISK_PREFIXES):
@@ -128,17 +192,25 @@ def detect_candidates() -> list[dict]:
             if mps:
                 continue
 
+            is_ignored = uuid.lower() in ignored_uuids
+            if is_ignored:
+                ignored_count += 1
+                if not include_ignored:
+                    continue
+
             label = (node.get("label") or "").strip()
             partlabel = (node.get("partlabel") or "").strip()
-            hint = ""
+            hint_parts: list[str] = []
             if fstype == "ntfs":
                 low_lbl = f"{label} {partlabel}".lower()
                 if any(w in low_lbl for w in ("windows", "system", "sistema", "recovery", "recupera", "boot", "win10", "win11")):
-                    hint = "[posible Windows]"
+                    hint_parts.append("[posible Windows]")
                 elif label.lower() in ("os", "c"):
-                    hint = "[posible Windows]"
+                    hint_parts.append("[posible Windows]")
                 elif disk_has_win_meta:
-                    hint = "[disco Windows]"
+                    hint_parts.append("[disco Windows]")
+            if is_ignored:
+                hint_parts.append("[ignorado]")
 
             candidates.append({
                 "name": node.get("name") or "",
@@ -148,11 +220,12 @@ def detect_candidates() -> list[dict]:
                 "partlabel": partlabel,
                 "uuid": uuid,
                 "size": size,
-                "hint": hint,
+                "hint": " ".join(hint_parts),
+                "ignored": is_ignored,
             })
 
     walk(data.get("blockdevices") or [])
-    return candidates
+    return candidates, ignored_count
 
 
 def suggest_mountpoint(part: dict, used_mps: set[str]) -> str:
@@ -198,60 +271,119 @@ def sudo_write_fstab(content: str) -> bool:
     return res.returncode == 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Asistente interactivo para montar particiones internas en /etc/fstab."
-    )
-    parser.add_argument("--list", action="store_true", help="Solo listar particiones candidatas sin montar.")
-    parser.add_argument("--has-candidates", action="store_true", help="Sale con 0 si hay particiones candidatas, 1 si no.")
-    args = parser.parse_args()
-
-    candidates = detect_candidates()
-
-    if args.has_candidates:
-        return 0 if candidates else 1
-
-    if not candidates:
-        print("==> [Discos] No se detectaron particiones internas adicionales sin montar.")
-        return 0
-
-    print_table(candidates)
-    if args.list:
-        return 0
-
-    if not sys.stdin.isatty():
-        print("==> [Discos] Terminal no interactiva; ejecuta 'mount-disks' manualmente para elegir particiones.")
-        return 0
-
-    print()
-    print("    (Las particiones de sistema Windows, EFI y swap puedes omitirlas simplemente no eligiéndolas)")
-    try:
-        raw_choice = input("Elige los números a montar separados por espacio (ej: 1 3), o Enter para omitir: ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\n==> [Discos] Omitido por el usuario.")
-        return 0
-
-    if not raw_choice or raw_choice.lower() in ("n", "no", "0", "q"):
-        print("==> [Discos] Sin cambios en /etc/fstab.")
-        return 0
-
-    selected_indices: list[int] = []
-    for token in re.split(r"[\s,]+", raw_choice):
+def parse_indices(tokens: list[str], total: int) -> list[int]:
+    selected: list[int] = []
+    for token in tokens:
         if not token:
             continue
         if not token.isdigit():
             print(f"Aviso: ignorando valor no válido '{token}'.")
             continue
         num = int(token)
-        if 1 <= num <= len(candidates):
-            if num not in selected_indices:
-                selected_indices.append(num)
+        if 1 <= num <= total:
+            if num not in selected:
+                selected.append(num)
         else:
             print(f"Aviso: número fuera de rango '{num}'.")
+    return selected
 
-    if not selected_indices:
-        print("==> [Discos] No se seleccionó ninguna partición válida. Sin cambios.")
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Asistente interactivo para montar particiones internas en /etc/fstab."
+    )
+    parser.add_argument("--list", action="store_true", help="Solo listar particiones candidatas sin montar.")
+    parser.add_argument("--has-candidates", action="store_true", help="Sale con 0 si hay particiones candidatas, 1 si no.")
+    parser.add_argument("--all", action="store_true", help="Incluir también las particiones marcadas como ignoradas.")
+    parser.add_argument("--reset-ignored", action="store_true", help="Restablecer la lista de particiones ignoradas.")
+    args = parser.parse_args()
+
+    if args.reset_ignored:
+        path = ignore_file_path()
+        if path.is_file():
+            path.unlink()
+            print(f"==> [Discos] Lista de particiones ignoradas restablecida ({path}).")
+        else:
+            print("==> [Discos] No había ninguna partición ignorada.")
         return 0
+
+    candidates, ignored_count = detect_candidates(include_ignored=args.all)
+
+    if args.has_candidates:
+        return 0 if candidates else 1
+
+    if not candidates:
+        if ignored_count > 0:
+            plural = "partición ignorada" if ignored_count == 1 else "particiones ignoradas"
+            print(
+                f"==> [Discos] No hay particiones internas nuevas sin montar "
+                f"({ignored_count} {plural}; usa 'mount-disks --all' o '--reset-ignored' para gestionarlas)."
+            )
+        else:
+            print("==> [Discos] No se detectaron particiones internas adicionales sin montar.")
+        return 0
+
+    if args.list:
+        print_table(candidates)
+        if not args.all and ignored_count > 0:
+            print(f"    ({ignored_count} ignoradas ocultas; usa --all para verlas)")
+        return 0
+
+    if not sys.stdin.isatty():
+        print_table(candidates)
+        print("==> [Discos] Terminal no interactiva; ejecuta 'mount-disks' manualmente para elegir particiones.")
+        return 0
+
+    selected_indices: list[int] = []
+    while True:
+        print_table(candidates)
+        if not args.all and ignored_count > 0:
+            print(f"    ({ignored_count} ignoradas ocultas; usa 'mount-disks --all' o '--reset-ignored' para gestionarlas)")
+        print()
+        print("    • Números a montar (ej: 1 3)")
+        print("    • 'i 2' o 'i todo' para ignorar permanentemente (no volverán a aparecer)")
+        print("    • Enter para omitir por ahora sin cambios")
+        try:
+            raw_choice = input("Opción: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n==> [Discos] Omitido por el usuario.")
+            return 0
+
+        if not raw_choice or raw_choice.lower() in ("n", "no", "0", "q"):
+            print("==> [Discos] Sin cambios en /etc/fstab.")
+            return 0
+
+        tokens = [t for t in re.split(r"[\s,]+", raw_choice) if t]
+        first = tokens[0].lower()
+        if first in ("i", "ignore", "ignorar"):
+            rest = tokens[1:]
+            if not rest:
+                print("Aviso: indica qué número ignorar (ej: 'i 1' o 'i todo').\n")
+                continue
+            if rest[0].lower() in ("todo", "todas", "all", "*"):
+                to_ignore = candidates
+            else:
+                ignore_idxs = parse_indices(rest, len(candidates))
+                if not ignore_idxs:
+                    print("Aviso: no se indicó ninguna partición válida para ignorar.\n")
+                    continue
+                to_ignore = [candidates[idx - 1] for idx in ignore_idxs]
+            added = add_ignored_partitions(to_ignore)
+            if added:
+                print(f"==> [Discos] {added} partición(es) marcada(s) como ignorada(s) en {ignore_file_path()}.")
+                print("    (Usa 'mount-disks --reset-ignored' o '--all' si quieres volver a verlas.)")
+            candidates, ignored_count = detect_candidates(include_ignored=args.all)
+            if not candidates:
+                print("==> [Discos] No quedan particiones pendientes.")
+                return 0
+            print()
+            continue
+
+        selected_indices = parse_indices(tokens, len(candidates))
+        if not selected_indices:
+            print("==> [Discos] No se seleccionó ninguna partición válida. Sin cambios.")
+            return 0
+        break
 
     # Validar sudo antes de tocar nada
     if subprocess.run(["sudo", "-v"]).returncode != 0:
@@ -270,6 +402,7 @@ def main() -> int:
     _, used_mps = read_fstab_entries()
 
     mounted_any = False
+    mounted_uuids: set[str] = set()
 
     for num in selected_indices:
         part = candidates[num - 1]
@@ -330,6 +463,9 @@ def main() -> int:
 
         used_mps.add(mp)
         mounted_any = True
+        mounted_uuids.add(part["uuid"].lower())
+        if part.get("ignored"):
+            remove_ignored_uuid(part["uuid"])
         print(f"    OK: {part['path']} montado en {mp} y guardado en /etc/fstab (con nofail).")
 
         if part["fstype"] in ("btrfs", "ext4", "ext3", "xfs", "f2fs"):
@@ -347,6 +483,24 @@ def main() -> int:
         # Si al final no se montó ninguna nueva entrada, limpiar backup innecesario si fstab no cambió
         if fstab_path.read_text(encoding="utf-8") == original_fstab:
             subprocess.run(["sudo", "rm", "-f", backup_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        remaining = [
+            p for p in candidates
+            if p["uuid"].lower() not in mounted_uuids and not p.get("ignored")
+        ]
+        if remaining:
+            names = ", ".join(p["path"] for p in remaining)
+            print()
+            try:
+                ans = input(
+                    f"¿Ignorar permanentemente las particiones no elegidas ({names}) para que no vuelvan a aparecer? [s/N]: "
+                ).strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                ans = ""
+            if ans in ("s", "si", "sí", "y", "yes"):
+                added = add_ignored_partitions(remaining)
+                if added:
+                    print(f"==> [Discos] {added} partición(es) ignorada(s) en {ignore_file_path()}.")
 
     return 0
 
