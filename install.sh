@@ -1031,6 +1031,11 @@ PYEOF
   kwriteconfig6 --file krunnerrc --group General --key FreeFloating true
   kwriteconfig6 --file krunnerrc --group Plugins --key baloosearchEnabled false
 
+  # Dolphin: abrir siempre en Home al iniciar (sin restaurar carpetas/pestañas al cerrar)
+  kwriteconfig6 --file dolphinrc --group General --key RememberOpenedTabs --type bool false
+  kwriteconfig6 --file dolphinrc --group General --key HomeUrl "${HOME}"
+  kwriteconfig6 --file dolphinrc --group General --key ModifiedStartupSettings --type bool true
+
   echo "==> [Tema 4/5] Configurando KWin, Breeze minimalista, 4 escritorios, Krohnkite y barra..."
   kwriteconfig6 --file breezerc --group Common --key OutlineCloseButton false
   kwriteconfig6 --file breezerc --group Common --key ShadowSize ShadowSmall
