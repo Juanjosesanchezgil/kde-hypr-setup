@@ -32,6 +32,7 @@ FORBIDDEN_MOUNTPOINTS = {
 }
 
 MIN_SIZE_BYTES = 1024 * 1024 * 1024  # 1 GiB (filtra particiones diminutas de arranque/firmware)
+UDEV_IGNORE_RULES = Path("/etc/udev/rules.d/99-kde-hypr-hide-disks.rules")
 
 
 def ignore_file_path() -> Path:
@@ -40,16 +41,75 @@ def ignore_file_path() -> Path:
     return base / "kde-hypr-setup" / "mount-disks-ignore"
 
 
-def read_ignored_uuids() -> set[str]:
+def read_ignored_entries() -> list[tuple[str, str]]:
     path = ignore_file_path()
     if not path.is_file():
-        return set()
-    uuids: set[str] = set()
+        return []
+    entries: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if line:
-            uuids.add(line.lower())
-    return uuids
+        if "#" in raw:
+            left, comment = raw.split("#", 1)
+            comment = comment.strip()
+        else:
+            left, comment = raw, ""
+        uid = left.strip()
+        if not uid or uid.lower() in seen:
+            continue
+        seen.add(uid.lower())
+        entries.append((uid, comment))
+    return entries
+
+
+def read_ignored_uuids() -> set[str]:
+    return {uid.lower() for uid, _ in read_ignored_entries()}
+
+
+def sync_udev_ignore_rules() -> bool:
+    """Sincroniza /etc/udev/rules.d/99-kde-hypr-hide-disks.rules para ocultar particiones ignoradas en Dolphin/UDisks2."""
+    entries = read_ignored_entries()
+    valid_entries = [
+        (uid, comment) for uid, comment in entries
+        if re.fullmatch(r"[A-Za-z0-9._-]+", uid)
+    ]
+
+    if not valid_entries:
+        if not UDEV_IGNORE_RULES.exists():
+            return True
+        if subprocess.run(["sudo", "-v"]).returncode != 0:
+            print("Aviso: no se pudo obtener sudo para quitar la regla udev de Dolphin.", file=sys.stderr)
+            return False
+        subprocess.run(["sudo", "rm", "-f", str(UDEV_IGNORE_RULES)], check=False)
+    else:
+        lines = [
+            "# Generado por kde-hypr-setup (mount-disks): oculta particiones ignoradas en Dolphin/UDisks2",
+        ]
+        for uid, comment in valid_entries:
+            if comment:
+                lines.append(f"# {comment}")
+            lines.append(f'SUBSYSTEM=="block", ENV{{ID_FS_UUID}}=="{uid}", ENV{{UDISKS_IGNORE}}="1"')
+        content = "\n".join(lines) + "\n"
+
+        if subprocess.run(["sudo", "-v"]).returncode != 0:
+            print("Aviso: no se pudo obtener sudo para ocultar las particiones en Dolphin (udev).", file=sys.stderr)
+            return False
+        res = subprocess.run(
+            ["sudo", "tee", str(UDEV_IGNORE_RULES)],
+            input=content,
+            text=True,
+            stdout=subprocess.DEVNULL,
+        )
+        if res.returncode != 0:
+            print(f"Aviso: error escribiendo {UDEV_IGNORE_RULES}.", file=sys.stderr)
+            return False
+
+    subprocess.run(["sudo", "udevadm", "control", "--reload-rules"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(
+        ["sudo", "udevadm", "trigger", "--subsystem-match=block", "--action=change"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return True
 
 
 def add_ignored_partitions(parts: list[dict]) -> int:
@@ -295,14 +355,29 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="Solo listar particiones candidatas sin montar.")
     parser.add_argument("--has-candidates", action="store_true", help="Sale con 0 si hay particiones candidatas, 1 si no.")
     parser.add_argument("--all", action="store_true", help="Incluir también las particiones marcadas como ignoradas.")
-    parser.add_argument("--reset-ignored", action="store_true", help="Restablecer la lista de particiones ignoradas.")
+    parser.add_argument("--reset-ignored", action="store_true", help="Restablecer la lista de particiones ignoradas (y mostrarlas de nuevo en Dolphin).")
+    parser.add_argument("--sync-udev", action="store_true", help="Aplicar/sincronizar la ocultación en Dolphin (UDisks2/udev) para las particiones ignoradas.")
     args = parser.parse_args()
+
+    if args.sync_udev:
+        if sync_udev_ignore_rules():
+            count = len(read_ignored_entries())
+            if count:
+                print(f"==> [Discos] Regla udev actualizada: {count} partición(es) oculta(s) en Dolphin ({UDEV_IGNORE_RULES}).")
+            else:
+                print("==> [Discos] Sin particiones ignoradas; regla udev limpiada.")
+            return 0
+        return 1
 
     if args.reset_ignored:
         path = ignore_file_path()
-        if path.is_file():
+        had_file = path.is_file()
+        if had_file:
             path.unlink()
-            print(f"==> [Discos] Lista de particiones ignoradas restablecida ({path}).")
+        had_udev = UDEV_IGNORE_RULES.exists()
+        if had_file or had_udev:
+            sync_udev_ignore_rules()
+            print(f"==> [Discos] Lista de particiones ignoradas restablecida ({path}) y visibles de nuevo en Dolphin.")
         else:
             print("==> [Discos] No había ninguna partición ignorada.")
         return 0
@@ -371,6 +446,8 @@ def main() -> int:
             added = add_ignored_partitions(to_ignore)
             if added:
                 print(f"==> [Discos] {added} partición(es) marcada(s) como ignorada(s) en {ignore_file_path()}.")
+                if sync_udev_ignore_rules():
+                    print(f"    OK: ocultada(s) también en Dolphin/UDisks2 ({UDEV_IGNORE_RULES}).")
                 print("    (Usa 'mount-disks --reset-ignored' o '--all' si quieres volver a verlas.)")
             candidates, ignored_count = detect_candidates(include_ignored=args.all)
             if not candidates:
@@ -466,6 +543,7 @@ def main() -> int:
         mounted_uuids.add(part["uuid"].lower())
         if part.get("ignored"):
             remove_ignored_uuid(part["uuid"])
+            sync_udev_ignore_rules()
         print(f"    OK: {part['path']} montado en {mp} y guardado en /etc/fstab (con nofail).")
 
         if part["fstype"] in ("btrfs", "ext4", "ext3", "xfs", "f2fs"):
@@ -501,6 +579,8 @@ def main() -> int:
                 added = add_ignored_partitions(remaining)
                 if added:
                     print(f"==> [Discos] {added} partición(es) ignorada(s) en {ignore_file_path()}.")
+                    if sync_udev_ignore_rules():
+                        print(f"    OK: ocultada(s) también en Dolphin/UDisks2 ({UDEV_IGNORE_RULES}).")
 
     return 0
 
