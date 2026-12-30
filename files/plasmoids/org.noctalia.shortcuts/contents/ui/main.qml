@@ -149,10 +149,13 @@ PlasmoidItem {
                 ]
             },
             {
-                title: "Escritorios y sistema",
+                title: "Escritorios, monitores y sistema",
                 items: [
                     { keys: "Meta + 1..4", desc: "Cambiar al escritorio 1..4" },
                     { keys: "Meta + Shift / Ctrl + 1..4", desc: "Enviar ventana al escritorio 1..4" },
+                    { keys: "Meta + O", desc: "Cambiar foco al siguiente monitor" },
+                    { keys: "Meta + Shift + O", desc: "Enviar ventana al siguiente monitor" },
+                    { keys: "Meta + Shift + Alt + Flechas", desc: "Enviar ventana al monitor izq/der/arr/abj" },
                     { keys: "Meta + W", desc: "Vista general (Overview)" },
                     { keys: "Ctrl + Alt + L", desc: "Bloquear pantalla" },
                     { keys: "Ctrl + Alt + Supr", desc: "Apagar / reiniciar / cerrar sesión" }

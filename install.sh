@@ -1319,14 +1319,18 @@ EOF
   set_foreign "['kwin', 'Window Quick Tile Bottom', 'KWin', 'Window Quick Tile Bottom']" "[419430421]"
   for dir in Left Right; do
     set_foreign "['kwin', 'Switch One Desktop to the $dir', 'KWin', 'Switch One Desktop to the $dir']" "@ai []"
-    set_foreign "['kwin', 'Window One Screen to the $dir', 'KWin', 'Window One Screen to the $dir']" "@ai []"
   done
   for dir in Up Down; do
     set_foreign "['kwin', 'Switch One Desktop $dir', 'KWin', 'Switch One Desktop $dir']" "@ai []"
-    set_foreign "['kwin', 'Window One Screen $dir', 'KWin', 'Window One Screen $dir']" "@ai []"
   done
   set_foreign "['kwin', 'Window to Previous Screen', 'KWin', 'Window to Previous Screen']" "@ai []"
-  set_foreign "['kwin', 'Window to Next Screen', 'KWin', 'Window to Next Screen']" "@ai []"
+  # Multimonitor: saltar foco (Meta+O) y enviar ventana a otro monitor (Meta+Shift+O / Meta+Shift+Alt+Flechas)
+  set_foreign "['kwin', 'Switch to Next Screen', 'KWin', 'Switch to Next Screen']" "[268435535]"
+  set_foreign "['kwin', 'Window to Next Screen', 'KWin', 'Window to Next Screen']" "[301989967]"
+  set_foreign "['kwin', 'Window One Screen to the Left', 'KWin', 'Window One Screen to the Left']" "[452984850]"
+  set_foreign "['kwin', 'Window One Screen to the Right', 'KWin', 'Window One Screen to the Right']" "[452984852]"
+  set_foreign "['kwin', 'Window One Screen Up', 'KWin', 'Window One Screen Up']" "[452984851]"
+  set_foreign "['kwin', 'Window One Screen Down', 'KWin', 'Window One Screen Down']" "[452984853]"
   set_foreign "['kwin', 'Show Desktop', 'KWin', 'Show Desktop']" "@ai []"
   set_foreign "['kwin', 'Edit Tiles', 'KWin', 'Editar mosaicos']" "@ai []"
 
