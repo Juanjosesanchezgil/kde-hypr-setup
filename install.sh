@@ -68,6 +68,28 @@ TARGET_USER="$(id -un)"
 BTRFS_ROOT_READY=false
 BTRFS_HOME_READY=false
 SYSTEM_SYNCED=false
+SUDO_KEEPALIVE_PID=""
+CLEANUP_PATHS=()
+
+register_cleanup_path() {
+  CLEANUP_PATHS+=("$1")
+}
+
+cleanup_resources() {
+  if [[ -n "${SUDO_KEEPALIVE_PID:-}" ]]; then
+    kill "$SUDO_KEEPALIVE_PID" >/dev/null 2>&1 || true
+  fi
+  local p
+  for p in "${CLEANUP_PATHS[@]+"${CLEANUP_PATHS[@]}"}"; do
+    if [[ -n "$p" && "$p" != "/" && -e "$p" ]]; then
+      rm -rf "$p" >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+trap cleanup_resources EXIT
+trap 'cleanup_resources; exit 130' INT
+trap 'cleanup_resources; exit 143' TERM
 
 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
@@ -191,23 +213,53 @@ install_packages_smart() {
     fi
 
     echo "    -> AUR (${AUR_HELPER:-manual}): ${aur_pkgs[*]}"
+    local aur_ok=false
     case "$AUR_HELPER" in
       shelly)
-        shelly install aur --needed --no-confirm "${aur_pkgs[@]}" || \
-          echo "Aviso: algunos paquetes AUR fallaron con shelly: ${aur_pkgs[*]}"
+        if shelly install aur --needed --no-confirm "${aur_pkgs[@]}"; then
+          aur_ok=true
+        fi
         ;;
       paru)
-        paru -S --needed --noconfirm "${aur_pkgs[@]}" || \
-          echo "Aviso: algunos paquetes AUR fallaron con paru: ${aur_pkgs[*]}"
+        if paru -S --needed --noconfirm "${aur_pkgs[@]}"; then
+          aur_ok=true
+        fi
         ;;
       yay)
-        yay -S --needed --noconfirm "${aur_pkgs[@]}" || \
-          echo "Aviso: algunos paquetes AUR fallaron con yay: ${aur_pkgs[*]}"
+        if yay -S --needed --noconfirm "${aur_pkgs[@]}"; then
+          aur_ok=true
+        fi
         ;;
       *)
         echo "Aviso: no se encontró shelly, paru ni yay. Instala manualmente desde AUR: ${aur_pkgs[*]}"
+        aur_ok=true
         ;;
     esac
+
+    # Si falló un lote de varios paquetes AUR, reintentar uno a uno para no bloquear el resto
+    if [[ "$aur_ok" == "false" ]]; then
+      if (( ${#aur_pkgs[@]} > 1 )); then
+        echo "    Aviso: el lote AUR falló; reintentando paquete a paquete..."
+        for pkg in "${aur_pkgs[@]}"; do
+          case "$AUR_HELPER" in
+            shelly)
+              shelly install aur --needed --no-confirm "$pkg" || \
+                echo "    Aviso: falló el paquete AUR '${pkg}' con shelly."
+              ;;
+            paru)
+              paru -S --needed --noconfirm "$pkg" || \
+                echo "    Aviso: falló el paquete AUR '${pkg}' con paru."
+              ;;
+            yay)
+              yay -S --needed --noconfirm "$pkg" || \
+                echo "    Aviso: falló el paquete AUR '${pkg}' con yay."
+              ;;
+          esac
+        done
+      else
+        echo "Aviso: falló el paquete AUR con ${AUR_HELPER}: ${aur_pkgs[*]}"
+      fi
+    fi
   fi
 }
 
@@ -322,12 +374,14 @@ setup_btrfs_snapper_pre() {
   if [[ "$BTRFS_ROOT_READY" == "true" ]]; then
     sudo snapper -c root create --type single \
       --description "FIJO: Antes de kde-hypr-setup (${MODE})" \
-      --userdata "important=yes"
+      --userdata "important=yes" || \
+      echo "    Aviso: no se pudo crear snapshot previo de Snapper para root."
   fi
   if [[ "$BTRFS_HOME_READY" == "true" ]]; then
     sudo snapper -c home create --type single \
       --description "FIJO: Antes de kde-hypr-setup (${MODE})" \
-      --userdata "important=yes"
+      --userdata "important=yes" || \
+      echo "    Aviso: no se pudo crear snapshot previo de Snapper para home."
   fi
 }
 
@@ -339,13 +393,15 @@ setup_btrfs_snapper_post() {
     echo "==> [Btrfs] Creando snapshot FIJO post-instalación de sistema (root)..."
     sudo snapper -c root create --type single \
       --description "FIJO: kde-hypr-setup (${MODE}) instalado" \
-      --userdata "important=yes"
+      --userdata "important=yes" || \
+      echo "    Aviso: no se pudo crear snapshot post-instalación de Snapper para root."
   fi
   if [[ "$BTRFS_HOME_READY" == "true" ]]; then
     echo "==> [Btrfs] Creando snapshot FIJO post-instalación de usuario (home)..."
     sudo snapper -c home create --type single \
       --description "FIJO: kde-hypr-setup (${MODE}) instalado" \
-      --userdata "important=yes"
+      --userdata "important=yes" || \
+      echo "    Aviso: no se pudo crear snapshot post-instalación de Snapper para home."
   fi
   if command -v limine-snapper-sync >/dev/null 2>&1; then
     sudo limine-snapper-sync || true
@@ -563,6 +619,7 @@ PYEOF
 
   local tmp_dir tmp_file
   tmp_dir="$(mktemp -d)"
+  register_cleanup_path "$tmp_dir"
   tmp_file="${tmp_dir}/${asset_name}"
   echo "    -> Descargando ${asset_name}..."
   if ! curl -fsSL -L "$dl_url" -o "$tmp_file"; then
@@ -623,7 +680,7 @@ install_jci_drawing() {
 
   local missing_tools=()
   local tool
-  for tool in wine winetricks 7z curl python3; do
+  for tool in wine winetricks cabextract 7z curl python3; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       missing_tools+=("$tool")
     fi
@@ -680,6 +737,7 @@ PYEOF
 
     local tmp_dir tmp_exe tmp_unpack
     tmp_dir="$(mktemp -d)"
+    register_cleanup_path "$tmp_dir"
     tmp_exe="${tmp_dir}/JCI_Drawing_setupEn.exe"
     tmp_unpack="${tmp_dir}/unpacked"
 
@@ -711,10 +769,23 @@ PYEOF
       return 0
     fi
     rm -rf "$tmp_dir"
+  fi
 
-    echo "    -> Instalando dependencias de Windows (vcrun2022 y corefonts) con winetricks..."
-    WINEPREFIX="$wine_prefix" winetricks -q vcrun2022 corefonts || \
-      echo "    Aviso: winetricks reportó errores instalando vcrun2022/corefonts."
+  local wt_log="${wine_prefix}/winetricks.log"
+  local wt_verbs=()
+  local verb
+  for verb in vcrun2022 corefonts; do
+    if ! grep -qx "$verb" "$wt_log" 2>/dev/null; then
+      wt_verbs+=("$verb")
+    fi
+  done
+  if (( ${#wt_verbs[@]} > 0 )); then
+    if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+      echo "    Aviso: sin sesión gráfica activa (DISPLAY/WAYLAND_DISPLAY); si vcrun2022 falla, reejecuta en entorno gráfico."
+    fi
+    echo "    -> Instalando dependencias de Windows (${wt_verbs[*]}) con winetricks..."
+    WINEPREFIX="$wine_prefix" winetricks -q "${wt_verbs[@]}" || \
+      echo "    Aviso: winetricks reportó errores instalando ${wt_verbs[*]}."
   fi
 
   if [[ -f "${app_dir}/JCI Drawing.ico" ]]; then
@@ -1107,7 +1178,7 @@ silent_flags = [
     "rd.systemd.show_status=auto",
     "vt.global_cursor_default=0",
 ]
-missing = [f for f in silent_flags if re.search(rf'(^|[\s"]){re.escape(f)}($|[\s"])', active_text) is None]
+missing = [f for f in silent_flags if re.search(rf'(^|[\s"\']){re.escape(f)}($|[\s"\'])', active_text, re.M) is None]
 if missing:
     line = f'KERNEL_CMDLINE[default]+=" {" ".join(missing)}"\n'
     if text and not text.endswith("\n"):
@@ -1244,6 +1315,9 @@ PYEOF
   if [[ "$has_kwin_session" == "true" ]]; then
     local current_desktops pos num desktop_id
     current_desktops="$(qdbus6 org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager.count 2>/dev/null || echo 1)"
+    if [[ ! "$current_desktops" =~ ^[0-9]+$ ]]; then
+      current_desktops=1
+    fi
     for pos in 1 2 3; do
       num=$((pos + 1))
       if (( current_desktops < num )); then
@@ -1404,6 +1478,7 @@ PYEOF
 
   local panel_js
   panel_js="$(mktemp /tmp/kde_hypr_install_panel.XXXXXX.js)"
+  register_cleanup_path "$panel_js"
   printf 'var hasBattery = %s;\n' "$has_battery" > "$panel_js"
   cat << 'EOF' >> "$panel_js"
 var allPanels = panels();
@@ -1623,14 +1698,6 @@ configure_internal_disks() {
   fi
 }
 
-SUDO_KEEPALIVE_PID=""
-
-cleanup_sudo_keepalive() {
-  if [[ -n "${SUDO_KEEPALIVE_PID:-}" ]]; then
-    kill "$SUDO_KEEPALIVE_PID" >/dev/null 2>&1 || true
-  fi
-}
-
 start_sudo_keepalive() {
   echo "==> Solicitando permisos sudo una sola vez para toda la instalación..."
   sudo -v
@@ -1645,9 +1712,6 @@ start_sudo_keepalive() {
     done
   ) </dev/null >/dev/null 2>&1 &
   SUDO_KEEPALIVE_PID=$!
-  trap cleanup_sudo_keepalive EXIT
-  trap 'cleanup_sudo_keepalive; exit 130' INT
-  trap 'cleanup_sudo_keepalive; exit 143' TERM
 }
 
 sync_system_packages() {

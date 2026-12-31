@@ -31,6 +31,11 @@ FORBIDDEN_MOUNTPOINTS = {
     "/bin", "/sbin", "/lib", "/lib64", "/proc", "/sys", "/dev", "/run", "/tmp",
 }
 
+FORBIDDEN_PREFIXES = (
+    "/boot/", "/efi/", "/etc/", "/usr/", "/var/",
+    "/bin/", "/sbin/", "/lib/", "/lib64/", "/proc/", "/sys/", "/dev/", "/run/", "/tmp/",
+)
+
 MIN_SIZE_BYTES = 1024 * 1024 * 1024  # 1 GiB (filtra particiones diminutas de arranque/firmware)
 UDEV_IGNORE_RULES = Path("/etc/udev/rules.d/99-kde-hypr-hide-disks.rules")
 
@@ -164,12 +169,15 @@ def human_size(num_bytes: int) -> str:
     return f"{value:.1f} TiB"
 
 
-def read_fstab_entries() -> tuple[set[str], set[str]]:
+def read_fstab_entries() -> tuple[set[str], set[str], set[str], set[str], set[str]]:
     uuids: set[str] = set()
+    partuuids: set[str] = set()
+    labels: set[str] = set()
+    dev_paths: set[str] = set()
     mountpoints: set[str] = set()
     fstab = Path("/etc/fstab")
     if not fstab.is_file():
-        return uuids, mountpoints
+        return uuids, partuuids, labels, dev_paths, mountpoints
     for raw in fstab.read_text(encoding="utf-8", errors="ignore").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -177,23 +185,34 @@ def read_fstab_entries() -> tuple[set[str], set[str]]:
         parts = line.split()
         if len(parts) >= 2:
             src, mp = parts[0], parts[1]
-            if src.upper().startswith("UUID="):
+            upper_src = src.upper()
+            if upper_src.startswith("UUID="):
                 uuids.add(src.split("=", 1)[1].strip('"').strip("'").lower())
+            elif upper_src.startswith("PARTUUID="):
+                partuuids.add(src.split("=", 1)[1].strip('"').strip("'").lower())
+            elif upper_src.startswith("LABEL="):
+                labels.add(src.split("=", 1)[1].strip('"').strip("'"))
+            elif src.startswith("/dev/"):
+                dev_paths.add(os.path.normpath(src))
+                try:
+                    dev_paths.add(os.path.realpath(src))
+                except OSError:
+                    pass
             mountpoints.add(os.path.normpath(mp))
-    return uuids, mountpoints
+    return uuids, partuuids, labels, dev_paths, mountpoints
 
 
 def detect_candidates(include_ignored: bool = False) -> tuple[list[dict], int]:
     cmd = [
         "lsblk", "-J", "-b", "-o",
-        "NAME,PATH,TYPE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,UUID,SIZE,MOUNTPOINTS,RM,HOTPLUG,TRAN",
+        "NAME,PATH,TYPE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,PARTUUID,UUID,SIZE,MOUNTPOINTS,RM,HOTPLUG,TRAN",
     ]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         return [], 0
 
     data = json.loads(res.stdout or "{}")
-    fstab_uuids, _ = read_fstab_entries()
+    fstab_uuids, fstab_partuuids, fstab_labels, fstab_devs, _ = read_fstab_entries()
     ignored_uuids = read_ignored_uuids()
     candidates: list[dict] = []
     ignored_count = 0
@@ -237,8 +256,20 @@ def detect_candidates(include_ignored: bool = False) -> tuple[list[dict], int]:
                 continue
 
             uuid = (node.get("uuid") or "").strip()
+            partuuid = (node.get("partuuid") or "").strip()
+            dev_path = (node.get("path") or "").strip()
+            node_label = (node.get("label") or "").strip()
             if not uuid or uuid.lower() in fstab_uuids:
                 continue
+            if partuuid and partuuid.lower() in fstab_partuuids:
+                continue
+            if node_label and node_label in fstab_labels:
+                continue
+            if dev_path:
+                norm_dev = os.path.normpath(dev_path)
+                real_dev = os.path.realpath(dev_path) if os.path.exists(dev_path) else norm_dev
+                if norm_dev in fstab_devs or real_dev in fstab_devs:
+                    continue
 
             parttype = (node.get("parttype") or "").lower()
             if parttype in IGNORED_PARTTYPES:
@@ -376,10 +407,16 @@ def main() -> int:
             path.unlink()
         had_udev = UDEV_IGNORE_RULES.exists()
         if had_file or had_udev:
-            sync_udev_ignore_rules()
-            print(f"==> [Discos] Lista de particiones ignoradas restablecida ({path}) y visibles de nuevo en Dolphin.")
-        else:
-            print("==> [Discos] No había ninguna partición ignorada.")
+            if sync_udev_ignore_rules():
+                print(f"==> [Discos] Lista de particiones ignoradas restablecida ({path}) y visibles de nuevo en Dolphin.")
+                return 0
+            print(
+                f"==> [Discos] Lista local restablecida ({path}), pero no se pudo quitar {UDEV_IGNORE_RULES}. "
+                "Ejecuta 'mount-disks --sync-udev' con sudo.",
+                file=sys.stderr,
+            )
+            return 1
+        print("==> [Discos] No había ninguna partición ignorada.")
         return 0
 
     candidates, ignored_count = detect_candidates(include_ignored=args.all)
@@ -476,10 +513,11 @@ def main() -> int:
     uid = os.getuid()
     gid = os.getgid()
     user = os.environ.get("USER") or str(uid)
-    _, used_mps = read_fstab_entries()
+    _, _, _, _, used_mps = read_fstab_entries()
 
     mounted_any = False
     mounted_uuids: set[str] = set()
+    cancelled = False
 
     for num in selected_indices:
         part = candidates[num - 1]
@@ -495,17 +533,21 @@ def main() -> int:
                 mp_in = input(f"Punto de montaje para {desc} [{default_mp}]: ").strip()
             except (EOFError, KeyboardInterrupt):
                 print("\n==> [Discos] Cancelado.")
-                return 0
+                cancelled = True
+                break
             mp = os.path.normpath(mp_in or default_mp)
             if not mp.startswith("/") or any(c.isspace() for c in mp):
                 print("    Error: la ruta debe empezar por '/' y no contener espacios (ej: /mnt/Juegos).")
                 continue
-            if mp in FORBIDDEN_MOUNTPOINTS:
+            if mp in FORBIDDEN_MOUNTPOINTS or any(mp.startswith(p) for p in FORBIDDEN_PREFIXES):
                 print(f"    Error: '{mp}' es una ruta crítica del sistema. Elige otra (ej: /mnt/Datos).")
                 continue
-            if mp in used_mps:
-                print(f"    Error: '{mp}' ya está en uso en /etc/fstab. Elige otra ruta.")
+            if mp in used_mps or os.path.ismount(mp):
+                print(f"    Error: '{mp}' ya está en uso o montado. Elige otra ruta.")
                 continue
+            break
+
+        if cancelled:
             break
 
         fs_type, opts = fstab_options_for(part["fstype"], uid, gid)
@@ -550,7 +592,11 @@ def main() -> int:
             try:
                 st = os.stat(mp)
                 if st.st_uid == 0:
-                    ans = input(f"    ¿Asignar propiedad de {mp} a tu usuario '{user}' para poder escribir? [S/n]: ").strip().lower()
+                    try:
+                        ans = input(f"    ¿Asignar propiedad de {mp} a tu usuario '{user}' para poder escribir? [S/n]: ").strip().lower()
+                    except (EOFError, KeyboardInterrupt):
+                        print()
+                        ans = "n"
                     if ans in ("", "s", "si", "sí", "y", "yes"):
                         subprocess.run(["sudo", "chown", f"{uid}:{gid}", mp], check=True)
                         print(f"    OK: propiedad de {mp} asignada a {user}.")
@@ -561,7 +607,7 @@ def main() -> int:
         # Si al final no se montó ninguna nueva entrada, limpiar backup innecesario si fstab no cambió
         if fstab_path.read_text(encoding="utf-8") == original_fstab:
             subprocess.run(["sudo", "rm", "-f", backup_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else:
+    elif not cancelled:
         remaining = [
             p for p in candidates
             if p["uuid"].lower() not in mounted_uuids and not p.get("ignored")

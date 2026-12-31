@@ -30,6 +30,12 @@ set_foreign() {
     --method org.kde.KGlobalAccel.setForeignShortcut "$1" "$2" >/dev/null 2>&1 || true
 }
 
+notify_user() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "$@" >/dev/null 2>&1 || true
+  fi
+}
+
 CURRENT="$(kreadconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled --default false)"
 if [[ "$CURRENT" == "true" ]]; then
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled false
@@ -48,7 +54,7 @@ if [[ "$CURRENT" == "true" ]]; then
   set_foreign "['kwin', 'Window Quick Tile Bottom', 'KWin', 'Window Quick Tile Bottom']" "[285212693, 419430421]"
   sleep 0.2
   restore_window_borders
-  notify-send -a "Krohnkite Tiling" -i "window-restore-symbolic" -t 2000 "Tiling desactivado" "Modo normal · Meta+Flechas acopla izq/der"
+  notify_user -a "Krohnkite Tiling" -i "window-restore-symbolic" -t 2000 "Tiling desactivado" "Modo normal · Meta+Flechas acopla izq/der"
 else
   kwriteconfig6 --file kwinrc --group Plugins --key krohnkiteEnabled true
   kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse
@@ -66,5 +72,5 @@ else
   set_foreign "['kwin', 'KrohnkiteFocusRight', 'KWin', 'Krohnkite: Focus Right']" "[285212692, 268435532]"
   qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
-  notify-send -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"
+  notify_user -a "Krohnkite Tiling" -i "view-split-left-right" -t 2000 "Tiling activado" "Mosaico activo · foco sigue al ratón"
 fi

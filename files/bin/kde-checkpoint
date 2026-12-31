@@ -31,7 +31,6 @@ SHARE_ITEMS=(
   "plasma"
   "kwin"
   "color-schemes"
-  "icons"
   "aurorae"
   "wallpapers"
   "Kvantum"
@@ -40,6 +39,7 @@ SHARE_ITEMS=(
 
 HOME_ITEMS=(
   ".icons/RoninNoir-Crimson"
+  ".local/share/icons/RoninNoir-Crimson"
   ".local/share/applications/toggle-tiling.desktop"
 )
 
@@ -61,18 +61,23 @@ ensure_session_env() {
   export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"
 }
 
-cmd_save() {
-  local name="${1:-}"
-  local force="${2:-}"
+validate_name() {
+  local name="$1"
   if [[ -z "$name" ]]; then
     echo "Error: indica un nombre para el checkpoint." >&2
     usage
     exit 1
   fi
-  if [[ ! "$name" =~ ^[a-zA-Z0-9._-]+$ ]]; then
-    echo "Error: nombre inválido (usa letras, números, ., _, -)." >&2
+  if [[ "$name" == "." || "$name" == ".." || ! "$name" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    echo "Error: nombre inválido '${name}' (usa letras, números, ., _, -; no '.' ni '..')." >&2
     exit 1
   fi
+}
+
+cmd_save() {
+  local name="${1:-}"
+  local force="${2:-}"
+  validate_name "$name"
 
   local dest="${BACKUP_ROOT}/${name}"
   if [[ -d "$dest" ]]; then
@@ -84,30 +89,38 @@ cmd_save() {
       echo "Error: ya existe el checkpoint '${name}'. Usa --force para sobrescribir." >&2
       exit 1
     fi
-    rm -rf "$dest"
   fi
 
-  mkdir -p "${dest}/config" "${dest}/share" "${dest}/home"
-  date --iso-8601=seconds > "${dest}/.timestamp"
+  mkdir -p "${BACKUP_ROOT}"
+  STAGING_DIR="$(mktemp -d "${BACKUP_ROOT}/.tmp-save.XXXXXX")"
+  trap '[[ -n "${STAGING_DIR:-}" ]] && rm -rf "${STAGING_DIR}"' EXIT
+
+  mkdir -p "${STAGING_DIR}/config" "${STAGING_DIR}/share" "${STAGING_DIR}/home"
+  date --iso-8601=seconds > "${STAGING_DIR}/.timestamp"
 
   for item in "${CONFIG_ITEMS[@]}"; do
     if [[ -e "${HOME}/.config/${item}" ]]; then
-      cp -a "${HOME}/.config/${item}" "${dest}/config/"
+      cp -a "${HOME}/.config/${item}" "${STAGING_DIR}/config/"
     fi
   done
 
   for item in "${SHARE_ITEMS[@]}"; do
     if [[ -e "${HOME}/.local/share/${item}" ]]; then
-      cp -a "${HOME}/.local/share/${item}" "${dest}/share/"
+      cp -a "${HOME}/.local/share/${item}" "${STAGING_DIR}/share/"
     fi
   done
 
   for item in "${HOME_ITEMS[@]}"; do
     if [[ -e "${HOME}/${item}" || -L "${HOME}/${item}" ]]; then
-      mkdir -p "${dest}/home/$(dirname "$item")"
-      cp -a "${HOME}/${item}" "${dest}/home/${item}"
+      mkdir -p "${STAGING_DIR}/home/$(dirname "$item")"
+      cp -a "${HOME}/${item}" "${STAGING_DIR}/home/${item}"
     fi
   done
+
+  rm -rf "$dest"
+  mv "$STAGING_DIR" "$dest"
+  STAGING_DIR=""
+  trap - EXIT
 
   echo "Checkpoint '${name}' guardado en ${dest}"
 }
@@ -129,15 +142,11 @@ cmd_list() {
 
 cmd_restore() {
   local name="${1:-}"
-  if [[ -z "$name" ]]; then
-    echo "Error: indica el nombre del checkpoint a restaurar." >&2
-    usage
-    exit 1
-  fi
+  validate_name "$name"
 
   local src="${BACKUP_ROOT}/${name}"
-  if [[ ! -d "$src" ]]; then
-    echo "Error: no existe el checkpoint '${name}'." >&2
+  if [[ ! -d "$src" || ! -f "${src}/.timestamp" ]]; then
+    echo "Error: no existe un checkpoint válido llamado '${name}'." >&2
     cmd_list
     exit 1
   fi
@@ -146,6 +155,7 @@ cmd_restore() {
   local safety="${BACKUP_ROOT}/.last-before-restore"
   rm -rf "$safety"
   mkdir -p "${safety}/config" "${safety}/share" "${safety}/home"
+  date --iso-8601=seconds > "${safety}/.timestamp"
   for item in "${CONFIG_ITEMS[@]}"; do
     [[ -e "${HOME}/.config/${item}" ]] && cp -a "${HOME}/.config/${item}" "${safety}/config/"
   done
