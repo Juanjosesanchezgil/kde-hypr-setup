@@ -410,6 +410,10 @@ install_user_software() {
     qemu-desktop
     libvirt
     edk2-ovmf
+    wine
+    winetricks
+    7zip
+    cabextract
     curl
     python
   )
@@ -610,6 +614,161 @@ install_poe_appimages() {
   echo "==> [AppImages] Instalando herramientas de Path of Exile..."
   install_github_appimage "SnosMe/awakened-poe-trade" "Awakened PoE Trade" "awakened-poe-trade" "Awakened-PoE-Trade" ""
   install_github_appimage "Kvan7/Exiled-Exchange-2" "Exiled Exchange 2" "exiled-exchange-2" "Exiled-Exchange-2" "--sandbox"
+}
+
+install_jci_drawing() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    return 0
+  fi
+
+  local missing_tools=()
+  local tool
+  for tool in wine winetricks 7z curl python3; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      missing_tools+=("$tool")
+    fi
+  done
+  if (( ${#missing_tools[@]} > 0 )); then
+    echo "Aviso: faltan herramientas para instalar JCI Drawing (${missing_tools[*]})."
+    return 0
+  fi
+
+  local wine_prefix="${HOME}/.wine-jcid"
+  local app_dir="${wine_prefix}/drive_c/Program Files/JCI Drawing"
+  local app_exe="${app_dir}/JCI Drawing.exe"
+  local icon_dir="${HOME}/.local/share/icons/hicolor/256x256/apps"
+  local icon_path="${icon_dir}/jci-drawing.png"
+  local launcher_path="${HOME}/.local/bin/jci-drawing"
+  local desktop_path="${HOME}/.local/share/applications/jci-drawing.desktop"
+
+  echo "==> [Wine] Instalando JCI Drawing (esquemáticos JCID)..."
+  mkdir -p "${HOME}/.local/bin" "${HOME}/.local/share/applications" "${icon_dir}"
+
+  if [[ -f "$app_exe" ]]; then
+    echo "    -> JCI Drawing ya está instalado en ${app_dir}; se omite descarga."
+  else
+    local dl_page_url="https://www.jcprogrammer.com/download/"
+    local dl_url=""
+    dl_url="$(python3 - "$dl_page_url" << 'PYEOF'
+import re, sys, urllib.request
+
+page_url = sys.argv[1]
+fallback = "https://www.jcprogrammer.com/downloading/25/"
+req = urllib.request.Request(page_url, headers={"User-Agent": "Mozilla/5.0"})
+try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        html = resp.read().decode("utf-8", errors="ignore")
+except Exception:
+    print(fallback)
+    sys.exit(0)
+
+m = re.search(
+    r'JCI\s+Drawing\s*\([^)]*WIN[^)]*\)[\s\S]{0,400}?href=["\']([^"\']*downloading/\d+/?)["\']',
+    html,
+    re.IGNORECASE,
+)
+if m:
+    href = m.group(1)
+    if href.startswith("http"):
+        print(href)
+    else:
+        print("https://www.jcprogrammer.com/" + href.lstrip("/"))
+else:
+    print(fallback)
+PYEOF
+    )"
+
+    local tmp_dir tmp_exe tmp_unpack
+    tmp_dir="$(mktemp -d)"
+    tmp_exe="${tmp_dir}/JCI_Drawing_setupEn.exe"
+    tmp_unpack="${tmp_dir}/unpacked"
+
+    echo "    -> Descargando instalador oficial de JCI Drawing..."
+    if ! curl -fsSL -L "$dl_url" -o "$tmp_exe"; then
+      echo "    Aviso: falló la descarga de JCI Drawing desde ${dl_url}."
+      rm -rf "$tmp_dir"
+      return 0
+    fi
+
+    echo "    -> Extrayendo paquete de la aplicación..."
+    mkdir -p "$tmp_unpack"
+    if ! 7z x -y "-o${tmp_unpack}" "$tmp_exe" app.7z >/dev/null 2>&1 || [[ ! -f "${tmp_unpack}/app.7z" ]]; then
+      echo "    Aviso: no se pudo extraer app.7z del instalador de JCI Drawing."
+      rm -rf "$tmp_dir"
+      return 0
+    fi
+
+    if [[ ! -f "${wine_prefix}/system.reg" ]]; then
+      echo "    -> Inicializando prefijo aislado de Wine (${wine_prefix})..."
+      WINEPREFIX="$wine_prefix" WINEDLLOVERRIDES="mscoree,mshtml=" wineboot --init >/dev/null 2>&1 || true
+      WINEPREFIX="$wine_prefix" wineserver -w >/dev/null 2>&1 || true
+    fi
+
+    mkdir -p "$app_dir"
+    if ! 7z x -y "-o${app_dir}" "${tmp_unpack}/app.7z" >/dev/null 2>&1; then
+      echo "    Aviso: falló la extracción de archivos de JCI Drawing en ${app_dir}."
+      rm -rf "$tmp_dir"
+      return 0
+    fi
+    rm -rf "$tmp_dir"
+
+    echo "    -> Instalando dependencias de Windows (vcrun2022 y corefonts) con winetricks..."
+    WINEPREFIX="$wine_prefix" winetricks -q vcrun2022 corefonts || \
+      echo "    Aviso: winetricks reportó errores instalando vcrun2022/corefonts."
+  fi
+
+  if [[ -f "${app_dir}/JCI Drawing.ico" ]]; then
+    python3 - "${app_dir}/JCI Drawing.ico" "$icon_path" << 'PYEOF'
+import struct, sys
+
+ico_path, png_path = sys.argv[1], sys.argv[2]
+try:
+    with open(ico_path, "rb") as fh:
+        data = fh.read()
+    _, _, count = struct.unpack("<HHH", data[:6])
+    best = None
+    for i in range(count):
+        w, h, _, _, _, _, size, offset = struct.unpack("<BBBBHHII", data[6 + i * 16 : 22 + i * 16])
+        w = w or 256
+        chunk = data[offset : offset + size]
+        if chunk.startswith(b"\x89PNG") and (best is None or w > best[0]):
+            best = (w, chunk)
+    if best:
+        with open(png_path, "wb") as out:
+            out.write(best[1])
+except Exception:
+    pass
+PYEOF
+  fi
+
+  cat <<'EOF' > "$launcher_path"
+#!/usr/bin/env bash
+export WINEPREFIX="$HOME/.wine-jcid"
+export QTWEBENGINE_DISABLE_SANDBOX=1
+export QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu-sandbox"
+
+cd "$WINEPREFIX/drive_c/Program Files/JCI Drawing" || exit 1
+exec wine "JCI Drawing.exe" "$@"
+EOF
+  chmod +x "$launcher_path"
+
+  cat <<EOF > "$desktop_path"
+[Desktop Entry]
+Name=JCI Drawing
+Comment=JCID Intelligent Drawing (esquemáticos y bitmaps)
+Exec=${launcher_path}
+Icon=${icon_path}
+Terminal=false
+Type=Application
+Categories=Development;Electronics;Utility;
+StartupNotify=true
+StartupWMClass=jci drawing.exe
+EOF
+
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
+  fi
+  echo "    -> JCI Drawing listo (comando: jci-drawing / menú de aplicaciones)."
 }
 
 cleanup_duplicate_packages() {
@@ -1552,6 +1711,7 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   configure_libvirt_and_ufw
   install_flatpak_apps
   install_poe_appimages
+  install_jci_drawing
   configure_internal_disks
   configure_git_identity
   if [[ "$INSTALL_THEME" == "false" ]] && command -v kbuildsycoca6 >/dev/null 2>&1; then
@@ -1572,7 +1732,7 @@ echo "=================================================================="
 echo " ¡Instalación completada! (modo: ${MODE})"
 if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
   echo " - Software instalado, QEMU/libvirt + reglas UFW configurados"
-  echo " - Flatpak (Path of Building) y AppImages de PoE gestionados"
+  echo " - Flatpak (Path of Building), AppImages de PoE y JCI Drawing (Wine) gestionados"
   echo " - Para montar particiones internas más adelante: ~/.local/bin/mount-disks"
   echo " - Nota: cierra sesión y vuelve a entrar para aplicar el grupo 'libvirt'"
 fi
