@@ -6,6 +6,7 @@ set -euo pipefail
 # Compatible con CachyOS y otras distribuciones basadas en Arch Linux
 # Uso:
 #   ./install.sh [--full | --software-only | --theme-only]
+#                [--list-software] [--select-software | --software <lista>]
 #                [--skip-packages] [--skip-btrfs] [--skip-disks]
 #                [--clean-duplicates | --no-clean-duplicates]
 # ==============================================================================
@@ -16,6 +17,9 @@ if [[ "$(id -u)" -eq 0 ]]; then
 fi
 
 MODE=""
+LIST_SOFTWARE=false
+SELECT_SOFTWARE=false
+SOFTWARE_CSV=""
 SKIP_PACKAGES=false
 SKIP_BTRFS=false
 SKIP_DISKS=false
@@ -27,8 +31,14 @@ Uso: ./install.sh [opciones]
 
 Modos de instalación (si no se indica ninguno, se pregunta interactivamente):
   --full                 Instalar software + tema/configuración KDE Ronin Noir
-  --software-only        Instalar solo software (apps, QEMU/libvirt+UFW, Flatpak, AppImages)
+  --software-only        Instalar solo software (apps, QEMU/libvirt+UFW, Flatpak, AppImages, JCI Drawing)
   --theme-only           Instalar solo tema y configuración KDE (sin apps extra)
+
+Inspección y selección de software:
+  --list-software        Mostrar todo el software y dependencias que se instalarán (sin instalar nada)
+  --select-software      Abrir el selector interactivo para elegir qué software instalar
+  --software <lista>     Instalar solo los bloques indicados separados por coma
+                         (ej: --software brave,dev-ai,jci-drawing; usa --list-software para ver los IDs)
 
 Opciones adicionales:
   --skip-packages        No instalar paquetes (pacman/AUR/Flatpak/AppImages)
@@ -40,11 +50,28 @@ Opciones adicionales:
 EOF
 }
 
-for arg in "$@"; do
-  case "$arg" in
+while (( $# > 0 )); do
+  case "$1" in
     --full) MODE="full" ;;
     --software-only) MODE="software" ;;
     --theme-only) MODE="theme" ;;
+    --list-software) LIST_SOFTWARE=true ;;
+    --select-software) SELECT_SOFTWARE=true ;;
+    --software)
+      if (( $# < 2 )) || [[ -z "${2:-}" || "$2" == -* ]]; then
+        echo "Error: --software requiere una lista separada por comas (ej: --software brave,jci-drawing)." >&2
+        exit 1
+      fi
+      SOFTWARE_CSV="$2"
+      shift
+      ;;
+    --software=*)
+      SOFTWARE_CSV="${1#*=}"
+      if [[ -z "$SOFTWARE_CSV" ]]; then
+        echo "Error: --software= requiere una lista separada por comas." >&2
+        exit 1
+      fi
+      ;;
     --skip-packages) SKIP_PACKAGES=true ;;
     --skip-btrfs) SKIP_BTRFS=true ;;
     --skip-disks) SKIP_DISKS=true ;;
@@ -55,12 +82,18 @@ for arg in "$@"; do
       exit 0
       ;;
     *)
-      echo "Opción desconocida: $arg" >&2
+      echo "Opción desconocida: $1" >&2
       usage >&2
       exit 1
       ;;
   esac
+  shift
 done
+
+if [[ "$MODE" == "theme" ]] && [[ "$SELECT_SOFTWARE" == "true" || -n "$SOFTWARE_CSV" ]]; then
+  echo "Error: --select-software y --software no se pueden combinar con --theme-only." >&2
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FILES_DIR="${SCRIPT_DIR}/files"
@@ -124,6 +157,329 @@ detect_distro_and_helpers() {
   fi
 }
 
+# ------------------------------------------------------------------------------
+# Catálogo único de software (listado, selección interactiva e instalación)
+# ------------------------------------------------------------------------------
+SOFTWARE_IDS=(
+  brave
+  onlyoffice
+  dev-ai
+  chipass
+  virt
+  gaming
+  pob
+  poe-trade
+  jci-drawing
+  mount-disks
+)
+
+declare -A SOFTWARE_LABELS=(
+  [brave]="Brave Browser"
+  [onlyoffice]="ONLYOFFICE"
+  [dev-ai]="Desarrollo e IA"
+  [chipass]="Chipass"
+  [virt]="Virtualización QEMU/KVM"
+  [gaming]="Gaming"
+  [pob]="Path of Building (Flatpak)"
+  [poe-trade]="AppImages PoE Trade"
+  [jci-drawing]="JCI Drawing (Wine)"
+  [mount-disks]="Asistente de discos"
+)
+
+declare -A SOFTWARE_SELECTED=()
+
+init_software_selection() {
+  local id
+  for id in "${SOFTWARE_IDS[@]}"; do
+    SOFTWARE_SELECTED["$id"]="true"
+  done
+  if [[ "$SKIP_DISKS" == "true" ]]; then
+    SOFTWARE_SELECTED[mount-disks]="false"
+  fi
+}
+
+is_software_selected() {
+  [[ "${SOFTWARE_SELECTED[$1]:-false}" == "true" ]]
+}
+
+has_any_software_selected() {
+  local id
+  for id in "${SOFTWARE_IDS[@]}"; do
+    if is_software_selected "$id"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+software_detail_for() {
+  local id="$1"
+  case "$id" in
+    brave)
+      echo "brave-bin (navegador predeterminado + atajo Meta+B)"
+      ;;
+    onlyoffice)
+      echo "onlyoffice-bin (suite ofimática)"
+      ;;
+    dev-ai)
+      if [[ "$IS_CACHYOS" == "true" ]]; then
+        echo "github-cli, opencode, opencode-desktop, antigravity, antigravity-cli, visual-studio-code-bin + Git"
+      else
+        echo "github-cli, opencode, opencode-desktop, antigravity, visual-studio-code-bin + Git"
+      fi
+      ;;
+    chipass)
+      echo "chipass (gestor de contraseñas)"
+      ;;
+    virt)
+      if [[ "$IS_CACHYOS" == "true" ]]; then
+        echo "virt-manager (fix X11), qemu-desktop, libvirt, edk2-ovmf + red NAT virbr0 y reglas UFW"
+      else
+        echo "virt-manager (fix X11), qemu-desktop, libvirt, edk2-ovmf, dnsmasq + red NAT virbr0 y reglas UFW"
+      fi
+      ;;
+    gaming)
+      if [[ "$IS_CACHYOS" == "true" ]]; then
+        echo "cachyos-gaming-applications"
+      else
+        echo "steam, lutris, gamescope, mangohud, lib32-mangohud, goverlay, heroic-games-launcher-bin"
+      fi
+      ;;
+    pob)
+      if [[ "$IS_CACHYOS" == "true" ]]; then
+        echo "flatpak, shelly-flatpak-backend + Flathub: community.pathofbuilding.PathOfBuilding"
+      else
+        echo "flatpak + Flathub: community.pathofbuilding.PathOfBuilding"
+      fi
+      ;;
+    poe-trade)
+      echo "fuse2 + Awakened PoE Trade y Exiled Exchange 2 (últimas releases AppImage de GitHub)"
+      ;;
+    jci-drawing)
+      echo "wine, winetricks, 7zip, cabextract + JCI Drawing oficial en ~/.wine-jcid (vcrun2022, corefonts)"
+      ;;
+    mount-disks)
+      if [[ "$IS_CACHYOS" == "true" ]]; then
+        echo "asistente interactivo ~/.local/bin/mount-disks (fstab por UUID + ocultación en Dolphin)"
+      else
+        echo "asistente interactivo ~/.local/bin/mount-disks + partitionmanager"
+      fi
+      ;;
+  esac
+}
+
+show_software_catalog() {
+  echo "=================================================================="
+  echo " Catálogo de software · kde-hypr-setup"
+  if [[ "$IS_CACHYOS" == "true" ]]; then
+    echo " Distro detectada : ${DISTRO_PRETTY} (modo CachyOS)"
+  else
+    echo " Distro detectada : ${DISTRO_PRETTY} (modo Arch / derivada)"
+  fi
+  echo "=================================================================="
+  echo ""
+  echo "Bloques de software disponibles (modos --full y --software-only):"
+  local idx=1 id detail
+  for id in "${SOFTWARE_IDS[@]}"; do
+    detail="$(software_detail_for "$id")"
+    printf "  %2d) %-12s · %s\n" "$idx" "$id" "${SOFTWARE_LABELS[$id]}"
+    printf "      %s\n" "$detail"
+    idx=$((idx + 1))
+  done
+  if [[ "$IS_CACHYOS" == "false" ]]; then
+    echo ""
+    echo "Base adicional en Arch / derivadas (cuando se instala software):"
+    echo "  git, base-devel, btrfs-assistant"
+  fi
+  echo ""
+  echo "Dependencias del tema KDE (modos --full y --theme-only):"
+  echo "  inter-font, ttf-jetbrains-mono-nerd, tela-circle-icon-theme-dracula,"
+  echo "  bibata-cursor-theme, kwin-effect-rounded-corners, kwin-effects-better-blur-dx (AUR),"
+  echo "  kitty, starship, fish, fastfetch, libnotify, python"
+  if [[ "$IS_CACHYOS" == "false" ]]; then
+    echo "  + dolphin, git, base-devel, btrfs-assistant"
+  fi
+  echo ""
+  echo "Ejemplos de uso:"
+  echo "  ./install.sh --select-software"
+  echo "  ./install.sh --software-only --software brave,dev-ai,jci-drawing"
+  echo "  ./install.sh --full --software brave,virt,jci-drawing"
+  echo "=================================================================="
+}
+
+apply_software_csv() {
+  local csv="$1"
+  local id
+  for id in "${SOFTWARE_IDS[@]}"; do
+    SOFTWARE_SELECTED["$id"]="false"
+  done
+
+  local raw_items=()
+  IFS=',' read -r -a raw_items <<< "$csv"
+  local item cleaned matched
+  for item in "${raw_items[@]}"; do
+    cleaned="${item//[[:space:]]/}"
+    cleaned="${cleaned,,}"
+    [[ -z "$cleaned" ]] && continue
+    case "$cleaned" in
+      all|todo|todos)
+        for id in "${SOFTWARE_IDS[@]}"; do
+          SOFTWARE_SELECTED["$id"]="true"
+        done
+        continue
+        ;;
+      none|ninguno)
+        for id in "${SOFTWARE_IDS[@]}"; do
+          SOFTWARE_SELECTED["$id"]="false"
+        done
+        continue
+        ;;
+    esac
+    matched=false
+    for id in "${SOFTWARE_IDS[@]}"; do
+      if [[ "$cleaned" == "$id" ]]; then
+        SOFTWARE_SELECTED["$id"]="true"
+        matched=true
+        break
+      fi
+    done
+    if [[ "$matched" == "false" ]]; then
+      echo "Error: identificador de software desconocido '${item}'." >&2
+      echo "IDs válidos: ${SOFTWARE_IDS[*]}" >&2
+      exit 1
+    fi
+  done
+
+  if [[ "$SKIP_DISKS" == "true" ]]; then
+    SOFTWARE_SELECTED[mount-disks]="false"
+  fi
+}
+
+select_software_interactive() {
+  if [[ ! -t 0 ]]; then
+    echo "Aviso: terminal no interactiva; se mantiene la selección actual de software."
+    return 0
+  fi
+
+  local total="${#SOFTWARE_IDS[@]}"
+  while true; do
+    echo ""
+    echo "==> Selecciona qué software quieres instalar:"
+    local idx=1 id mark detail
+    for id in "${SOFTWARE_IDS[@]}"; do
+      if is_software_selected "$id"; then
+        mark="x"
+      else
+        mark=" "
+      fi
+      detail="$(software_detail_for "$id")"
+      printf "  [%s] %2d) %-12s · %s\n" "$mark" "$idx" "$id" "${SOFTWARE_LABELS[$id]}"
+      printf "          %s\n" "$detail"
+      idx=$((idx + 1))
+    done
+    echo ""
+    echo "  • Números para activar/desactivar (ej: '6 7 8')"
+    echo "  • 'solo 1 3 9' para marcar únicamente esos bloques"
+    echo "  • 'todo' / 'ninguno' · 'q' para cancelar · Enter para confirmar"
+    local reply=""
+    if ! read -r -p "Selección: " reply; then
+      echo ""
+      echo "Instalación cancelada."
+      exit 0
+    fi
+
+    if [[ -z "${reply//[[:space:]]/}" ]]; then
+      break
+    fi
+
+    local normalized="${reply//,/ }"
+    local tokens=()
+    read -r -a tokens <<< "$normalized"
+    local first="${tokens[0],,}"
+
+    case "$first" in
+      q|quit|salir|exit)
+        echo "Instalación cancelada por el usuario."
+        exit 0
+        ;;
+      todo|todos|all)
+        for id in "${SOFTWARE_IDS[@]}"; do
+          SOFTWARE_SELECTED["$id"]="true"
+        done
+        continue
+        ;;
+      ninguno|none)
+        for id in "${SOFTWARE_IDS[@]}"; do
+          SOFTWARE_SELECTED["$id"]="false"
+        done
+        continue
+        ;;
+      solo|only)
+        if (( ${#tokens[@]} < 2 )); then
+          echo "Aviso: indica qué números quieres conservar (ej: 'solo 1 3 9')."
+          continue
+        fi
+        local valid_solo=()
+        local t
+        for t in "${tokens[@]:1}"; do
+          if [[ "$t" =~ ^[0-9]+$ ]] && (( t >= 1 && t <= total )); then
+            valid_solo+=("$t")
+          else
+            echo "Aviso: valor no válido '${t}' (usa números del 1 al ${total})."
+          fi
+        done
+        if (( ${#valid_solo[@]} == 0 )); then
+          continue
+        fi
+        for id in "${SOFTWARE_IDS[@]}"; do
+          SOFTWARE_SELECTED["$id"]="false"
+        done
+        for t in "${valid_solo[@]}"; do
+          id="${SOFTWARE_IDS[$((t - 1))]}"
+          SOFTWARE_SELECTED["$id"]="true"
+        done
+        continue
+        ;;
+    esac
+
+    local tok
+    for tok in "${tokens[@]}"; do
+      if [[ "$tok" =~ ^[0-9]+$ ]] && (( tok >= 1 && tok <= total )); then
+        id="${SOFTWARE_IDS[$((tok - 1))]}"
+        if is_software_selected "$id"; then
+          SOFTWARE_SELECTED["$id"]="false"
+        else
+          SOFTWARE_SELECTED["$id"]="true"
+        fi
+      else
+        echo "Aviso: opción no válida '${tok}' (usa números del 1 al ${total})."
+      fi
+    done
+  done
+}
+
+print_selected_software_summary() {
+  local selected_names=()
+  local skipped_names=()
+  local id
+  for id in "${SOFTWARE_IDS[@]}"; do
+    if is_software_selected "$id"; then
+      selected_names+=("${id}")
+    else
+      skipped_names+=("${id}")
+    fi
+  done
+
+  if (( ${#selected_names[@]} > 0 )); then
+    echo "==> Software a instalar (${#selected_names[@]}/${#SOFTWARE_IDS[@]}): ${selected_names[*]}"
+  else
+    echo "==> Software a instalar: ninguno seleccionado"
+  fi
+  if (( ${#skipped_names[@]} > 0 )); then
+    echo "==> Software omitido : ${skipped_names[*]}"
+  fi
+}
+
 select_install_mode() {
   echo "=================================================================="
   echo " kde-hypr-setup · Instalador portable"
@@ -137,25 +493,47 @@ select_install_mode() {
   echo ""
 
   if [[ -z "$MODE" ]]; then
-    if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    if [[ "$SKIP_PACKAGES" == "true" && "$SELECT_SOFTWARE" == "false" && -z "$SOFTWARE_CSV" ]]; then
       MODE="theme"
+    elif [[ -n "$SOFTWARE_CSV" ]]; then
+      MODE="software"
     elif [[ -t 0 ]]; then
-      echo "¿Qué deseas instalar?"
-      echo "  1) Completo (Software + Tema KDE Ronin Noir / Hyprland) [por defecto]"
-      echo "  2) Solo software (apps, QEMU/libvirt + UFW, Flatpak y AppImages; sin tocar KDE)"
-      echo "  3) Solo tema KDE (apariencia Ronin Noir, barra, Krohnkite, Kitty/Fish/Starship y atajos)"
-      echo ""
-      local choice=""
-      read -r -p "Elige una opción [1/2/3]: " choice
-      case "${choice:-1}" in
-        1) MODE="full" ;;
-        2) MODE="software" ;;
-        3) MODE="theme" ;;
-        *)
-          echo "Opción no válida: ${choice}" >&2
-          exit 1
-          ;;
-      esac
+      while [[ -z "$MODE" ]]; do
+        echo "¿Qué deseas instalar?"
+        echo "  1) Completo (Software + Tema KDE Ronin Noir / Hyprland) [por defecto]"
+        echo "  2) Solo software (apps, QEMU/libvirt + UFW, Flatpak, AppImages y JCI Drawing; sin tocar KDE)"
+        if [[ "$SELECT_SOFTWARE" == "false" ]]; then
+          echo "  3) Solo tema KDE (apariencia Ronin Noir, barra, Krohnkite, Kitty/Fish/Starship y atajos)"
+        fi
+        echo "  4) Ver lista detallada de todo lo que se instala"
+        echo ""
+        local choice=""
+        if [[ "$SELECT_SOFTWARE" == "true" ]]; then
+          read -r -p "Elige una opción [1/2/4]: " choice
+        else
+          read -r -p "Elige una opción [1/2/3/4]: " choice
+        fi
+        case "${choice:-1}" in
+          1) MODE="full" ;;
+          2) MODE="software" ;;
+          3)
+            if [[ "$SELECT_SOFTWARE" == "true" ]]; then
+              echo "Opción no disponible junto con --select-software." >&2
+            else
+              MODE="theme"
+            fi
+            ;;
+          4)
+            echo ""
+            show_software_catalog
+            echo ""
+            ;;
+          *)
+            echo "Opción no válida: ${choice}" >&2
+            exit 1
+            ;;
+        esac
+      done
       echo ""
     else
       MODE="full"
@@ -178,6 +556,24 @@ select_install_mode() {
   esac
 
   echo "==> Modo seleccionado: ${MODE} (software=${INSTALL_SOFTWARE}, tema=${INSTALL_THEME})"
+
+  if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
+    init_software_selection
+    if [[ -n "$SOFTWARE_CSV" ]]; then
+      apply_software_csv "$SOFTWARE_CSV"
+    elif [[ "$SELECT_SOFTWARE" == "true" ]]; then
+      select_software_interactive
+    elif [[ -t 0 && "$SKIP_PACKAGES" == "false" ]]; then
+      local sw_mode=""
+      read -r -p "¿Instalar todo el software por defecto [S] o elegir qué instalar [e]? [S/e]: " sw_mode
+      case "${sw_mode,,}" in
+        e|elegir|s-*|sel|select|seleccionar)
+          select_software_interactive
+          ;;
+      esac
+    fi
+    print_selected_software_summary
+  fi
 }
 
 # Instala una lista de paquetes separando automáticamente repos oficiales/CachyOS vs AUR
@@ -450,61 +846,91 @@ install_user_software() {
     return 0
   fi
 
-  echo "==> [Software] Instalando aplicaciones seleccionadas..."
-  local app_pkgs=(
-    brave-bin
-    onlyoffice-bin
-    github-cli
-    opencode
-    opencode-desktop
-    antigravity
-    visual-studio-code-bin
-    chipass
-    flatpak
-    fuse2
-    virt-manager
-    qemu-desktop
-    libvirt
-    edk2-ovmf
-    wine
-    winetricks
-    7zip
-    cabextract
-    curl
-    python
-  )
+  local app_pkgs=()
 
-  if [[ "$IS_CACHYOS" == "true" ]]; then
-    app_pkgs+=(
-      antigravity-cli
-      cachyos-gaming-applications
-      shelly-flatpak-backend
-    )
-  else
-    # En otras distros Arch asegurar dependencias necesarias (NAT libvirt, AUR, Btrfs GUI, discos)
-    app_pkgs+=(
-      dnsmasq
-      git
-      base-devel
-      btrfs-assistant
-      partitionmanager
-      lutris
-      gamescope
-      mangohud
-      goverlay
-      heroic-games-launcher-bin
-    )
-    if pacman -Sl multilib >/dev/null 2>&1; then
-      app_pkgs+=(steam lib32-mangohud)
+  if is_software_selected brave; then
+    app_pkgs+=(brave-bin)
+  fi
+  if is_software_selected onlyoffice; then
+    app_pkgs+=(onlyoffice-bin)
+  fi
+  if is_software_selected dev-ai; then
+    app_pkgs+=(github-cli opencode opencode-desktop antigravity visual-studio-code-bin)
+    if [[ "$IS_CACHYOS" == "true" ]]; then
+      app_pkgs+=(antigravity-cli)
+    fi
+  fi
+  if is_software_selected chipass; then
+    app_pkgs+=(chipass)
+  fi
+  if is_software_selected pob; then
+    app_pkgs+=(flatpak)
+    if [[ "$IS_CACHYOS" == "true" ]]; then
+      app_pkgs+=(shelly-flatpak-backend)
+    fi
+  fi
+  if is_software_selected poe-trade; then
+    app_pkgs+=(fuse2 curl python)
+  fi
+  if is_software_selected virt; then
+    app_pkgs+=(virt-manager qemu-desktop libvirt edk2-ovmf)
+    if [[ "$IS_CACHYOS" == "false" ]]; then
+      app_pkgs+=(dnsmasq)
+    fi
+  fi
+  if is_software_selected jci-drawing; then
+    app_pkgs+=(wine winetricks 7zip cabextract curl python)
+  fi
+  if is_software_selected mount-disks; then
+    app_pkgs+=(python)
+    if [[ "$IS_CACHYOS" == "false" ]]; then
+      app_pkgs+=(partitionmanager)
+    fi
+  fi
+  if is_software_selected gaming; then
+    if [[ "$IS_CACHYOS" == "true" ]]; then
+      app_pkgs+=(cachyos-gaming-applications)
     else
-      echo "Aviso: el repositorio [multilib] no está activado en /etc/pacman.conf."
-      echo "       Actívalo para instalar 'steam' y 'lib32-mangohud' en esta distro Arch."
+      app_pkgs+=(
+        lutris
+        gamescope
+        mangohud
+        goverlay
+        heroic-games-launcher-bin
+      )
+      if pacman -Sl multilib >/dev/null 2>&1; then
+        app_pkgs+=(steam lib32-mangohud)
+      else
+        echo "Aviso: el repositorio [multilib] no está activado en /etc/pacman.conf."
+        echo "       Actívalo para instalar 'steam' y 'lib32-mangohud' en esta distro Arch."
+      fi
     fi
   fi
 
-  install_packages_smart "${app_pkgs[@]}"
+  if (( ${#app_pkgs[@]} == 0 )); then
+    echo "==> [Software] No hay paquetes de software seleccionados para instalar."
+    return 0
+  fi
 
-  if [[ -f /usr/share/applications/brave-browser.desktop ]]; then
+  if [[ "$IS_CACHYOS" == "false" ]]; then
+    app_pkgs+=(git base-devel btrfs-assistant)
+  fi
+
+  # Deduplicar manteniendo orden
+  local dedup_pkgs=()
+  declare -A seen_pkgs=()
+  local pkg
+  for pkg in "${app_pkgs[@]}"; do
+    if [[ -z "${seen_pkgs[$pkg]:-}" ]]; then
+      seen_pkgs["$pkg"]=1
+      dedup_pkgs+=("$pkg")
+    fi
+  done
+
+  echo "==> [Software] Instalando aplicaciones seleccionadas..."
+  install_packages_smart "${dedup_pkgs[@]}"
+
+  if is_software_selected brave && [[ -f /usr/share/applications/brave-browser.desktop ]]; then
     xdg-settings set default-web-browser brave-browser.desktop >/dev/null 2>&1 || true
   fi
 }
@@ -1765,19 +2191,43 @@ configure_git_identity() {
 # Ejecución principal
 # ------------------------------------------------------------------------------
 detect_distro_and_helpers
+
+if [[ "$LIST_SOFTWARE" == "true" ]]; then
+  show_software_catalog
+  exit 0
+fi
+
 select_install_mode
+
+if [[ "$INSTALL_THEME" == "false" ]] && ! has_any_software_selected; then
+  echo "No se ha seleccionado ningún bloque de software. Nada que instalar."
+  exit 0
+fi
+
 start_sudo_keepalive
 setup_btrfs_snapper_pre
 sync_system_packages
 
-if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
+if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
   install_user_software
-  configure_libvirt_and_ufw
-  install_flatpak_apps
-  install_poe_appimages
-  install_jci_drawing
-  configure_internal_disks
-  configure_git_identity
+  if is_software_selected virt; then
+    configure_libvirt_and_ufw
+  fi
+  if is_software_selected pob; then
+    install_flatpak_apps
+  fi
+  if is_software_selected poe-trade; then
+    install_poe_appimages
+  fi
+  if is_software_selected jci-drawing; then
+    install_jci_drawing
+  fi
+  if is_software_selected mount-disks; then
+    configure_internal_disks
+  fi
+  if is_software_selected dev-ai; then
+    configure_git_identity
+  fi
   if [[ "$INSTALL_THEME" == "false" ]] && command -v kbuildsycoca6 >/dev/null 2>&1; then
     kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
   fi
@@ -1794,11 +2244,17 @@ setup_btrfs_snapper_post
 echo ""
 echo "=================================================================="
 echo " ¡Instalación completada! (modo: ${MODE})"
-if [[ "$INSTALL_SOFTWARE" == "true" ]]; then
-  echo " - Software instalado, QEMU/libvirt + reglas UFW configurados"
-  echo " - Flatpak (Path of Building), AppImages de PoE y JCI Drawing (Wine) gestionados"
-  echo " - Para montar particiones internas más adelante: ~/.local/bin/mount-disks"
-  echo " - Nota: cierra sesión y vuelve a entrar para aplicar el grupo 'libvirt'"
+if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
+  print_selected_software_summary
+  if is_software_selected mount-disks; then
+    echo " - Para montar particiones internas más adelante: ~/.local/bin/mount-disks"
+  fi
+  if is_software_selected jci-drawing; then
+    echo " - Para abrir JCI Drawing: menú de aplicaciones o comando 'jci-drawing'"
+  fi
+  if is_software_selected virt; then
+    echo " - Nota: cierra sesión y vuelve a entrar para aplicar el grupo 'libvirt'"
+  fi
 fi
 if [[ "$INSTALL_THEME" == "true" ]]; then
   echo " - Pulsa Meta + Espacio para el buscador flotante (KRunner)"

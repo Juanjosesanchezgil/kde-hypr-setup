@@ -64,6 +64,9 @@ git clone --depth 1 https://github.com/Juanjosesanchezgil/kde-hypr-setup.git /tm
 ```
 
 ### Opciones útiles del instalador
+* `./install.sh --list-software` — Mostrar todo el software y dependencias que se instalarán *(sin pedir `sudo` ni instalar nada)*
+* `./install.sh --select-software` — Abrir el selector interactivo para marcar/desmarcar qué bloques de software instalar *(también disponible desde el menú interactivo normal)*
+* `./install.sh --software brave,dev-ai,jci-drawing` — Instalar únicamente los bloques indicados por ID *(separados por coma; combinable con `--full` o `--software-only`)*
 * `./install.sh --full` — Todo (software + tema) sin preguntar modo
 * `./install.sh --software-only` — Solo software y configuración de QEMU/UFW
 * `./install.sh --theme-only` — Solo tema y escritorio KDE *(ejecútalo desde una sesión gráfica activa de Plasma para aplicar la barra y los atajos en vivo)*
