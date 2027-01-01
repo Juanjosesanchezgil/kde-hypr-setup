@@ -561,9 +561,10 @@ select_install_mode() {
     init_software_selection
     if [[ -n "$SOFTWARE_CSV" ]]; then
       apply_software_csv "$SOFTWARE_CSV"
-    elif [[ "$SELECT_SOFTWARE" == "true" ]]; then
+    fi
+    if [[ "$SELECT_SOFTWARE" == "true" ]]; then
       select_software_interactive
-    elif [[ -t 0 && "$SKIP_PACKAGES" == "false" ]]; then
+    elif [[ -z "$SOFTWARE_CSV" && -t 0 && "$SKIP_PACKAGES" == "false" ]]; then
       local sw_mode=""
       read -r -p "¿Instalar todo el software por defecto [S] o elegir qué instalar [e]? [S/e]: " sw_mode
       case "${sw_mode,,}" in
@@ -1195,6 +1196,11 @@ PYEOF
       return 0
     fi
     rm -rf "$tmp_dir"
+
+    if [[ ! -f "$app_exe" ]]; then
+      echo "    Aviso: no se encontró '${app_exe}' tras extraer app.7z; revisa el paquete descargado."
+      return 0
+    fi
   fi
 
   local wt_log="${wine_prefix}/winetricks.log"
@@ -1210,7 +1216,7 @@ PYEOF
       echo "    Aviso: sin sesión gráfica activa (DISPLAY/WAYLAND_DISPLAY); si vcrun2022 falla, reejecuta en entorno gráfico."
     fi
     echo "    -> Instalando dependencias de Windows (${wt_verbs[*]}) con winetricks..."
-    WINEPREFIX="$wine_prefix" winetricks -q "${wt_verbs[@]}" || \
+    WINEPREFIX="$wine_prefix" WINEDLLOVERRIDES="mscoree,mshtml=" winetricks -q "${wt_verbs[@]}" || \
       echo "    Aviso: winetricks reportó errores instalando ${wt_verbs[*]}."
   fi
 
@@ -1249,12 +1255,17 @@ exec wine "JCI Drawing.exe" "$@"
 EOF
   chmod +x "$launcher_path"
 
+  local desktop_icon="applications-engineering"
+  if [[ -f "$icon_path" ]]; then
+    desktop_icon="$icon_path"
+  fi
+
   cat <<EOF > "$desktop_path"
 [Desktop Entry]
 Name=JCI Drawing
 Comment=JCID Intelligent Drawing (esquemáticos y bitmaps)
 Exec=${launcher_path}
-Icon=${icon_path}
+Icon=${desktop_icon}
 Terminal=false
 Type=Application
 Categories=Development;Electronics;Utility;
