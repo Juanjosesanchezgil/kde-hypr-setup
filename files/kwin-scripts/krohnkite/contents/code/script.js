@@ -1251,19 +1251,33 @@ class KWinConfig {
 }
 var KWINCONFIG;
 var KWIN;
+function getDesktopForOutput(workspace, output) {
+    if (output && typeof workspace.currentDesktopForScreen === "function") {
+        const d = workspace.currentDesktopForScreen(output);
+        if (d)
+            return d;
+    }
+    return workspace.currentDesktop;
+}
 class KWinDriver {
     get backend() {
         return KWinDriver.backendName;
     }
     get currentSurface() {
-        return new KWinSurface(this.workspace.activeWindow
+        const output = this.workspace.activeWindow
             ? this.workspace.activeWindow.output
-            : this.workspace.activeScreen, this.workspace.currentActivity, this.workspace.currentDesktop, this.workspace);
+            : this.workspace.activeScreen;
+        return new KWinSurface(output, this.workspace.currentActivity, getDesktopForOutput(this.workspace, output), this.workspace);
     }
     set currentSurface(value) {
         const ksrf = value;
-        if (this.workspace.currentDesktop.id !== ksrf.desktop.id)
-            this.workspace.currentDesktop = ksrf.desktop;
+        const currentDesktop = getDesktopForOutput(this.workspace, ksrf.output);
+        if (currentDesktop.id !== ksrf.desktop.id) {
+            if (ksrf.output && typeof this.workspace.setCurrentDesktopForScreen === "function")
+                this.workspace.setCurrentDesktopForScreen(ksrf.desktop, ksrf.output);
+            else
+                this.workspace.currentDesktop = ksrf.desktop;
+        }
         if (this.workspace.currentActivity !== ksrf.activity)
             this.workspace.currentActivity = ksrf.activity;
     }
@@ -1280,7 +1294,7 @@ class KWinDriver {
     get screens() {
         const screens = [];
         this.workspace.screens.forEach((screen) => {
-            screens.push(new KWinSurface(screen, this.workspace.currentActivity, this.workspace.currentDesktop, this.workspace));
+            screens.push(new KWinSurface(screen, this.workspace.currentActivity, getDesktopForOutput(this.workspace, screen), this.workspace));
         });
         return screens;
     }
@@ -1521,7 +1535,7 @@ class KWinDriver {
             this.control.onCurrentActivityChanged(this);
         });
         this.connect(this.workspace.currentDesktopChanged, (virtualDesktop) => {
-            LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.currentDesktopChanged, "eventFired", `Virtual Desktop. name:${virtualDesktop.name}, id:${virtualDesktop.id}`);
+            LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.currentDesktopChanged, "eventFired", `Virtual Desktop. name:${virtualDesktop ? virtualDesktop.name : ""}, id:${virtualDesktop ? virtualDesktop.id : ""}`);
             this.control.onSurfaceUpdate(this);
         });
         this.connect(this.workspace.windowAdded, (client) => {
@@ -1755,15 +1769,16 @@ class KWinWindow {
             activity = this.workspace.currentActivity;
         else
             activity = this.window.activities[0];
+        const activeDesktop = getDesktopForOutput(this.workspace, this.window.output);
         if (this.window.desktops.length === 1) {
             desktop = this.window.desktops[0];
         }
         else if (this.window.desktops.length === 0) {
-            desktop = this.workspace.currentDesktop;
+            desktop = activeDesktop;
         }
         else {
-            if (this.window.desktops.indexOf(this.workspace.currentDesktop) >= 0)
-                desktop = this.workspace.currentDesktop;
+            if (this.window.desktops.indexOf(activeDesktop) >= 0)
+                desktop = activeDesktop;
             else
                 desktop = this.window.desktops[0];
         }
@@ -1835,7 +1850,7 @@ class KWinWindow {
         if (geometry !== undefined) {
             geometry = this.adjustGeometry(geometry);
             if (KWINCONFIG.preventProtrusion) {
-                const area = toRect(this.workspace.clientArea(0, this.window.output, this.workspace.currentDesktop));
+                const area = toRect(this.workspace.clientArea(0, this.window.output, getDesktopForOutput(this.workspace, this.window.output)));
                 if (!area.includes(geometry)) {
                     const x = geometry.x + Math.min(area.maxX - geometry.maxX, 0);
                     const y = geometry.y + Math.min(area.maxY - geometry.maxY, 0);

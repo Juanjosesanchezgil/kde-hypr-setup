@@ -1912,6 +1912,7 @@ PYEOF
   kwriteconfig6 --file kwinrc --group Windows --key AutoRaise false
   kwriteconfig6 --file kwinrc --group Windows --key DelayFocusInterval 50
   kwriteconfig6 --file kwinrc --group Windows --key NextFocusPrefersMouse true
+  kwriteconfig6 --file kwinrc --group Windows --key PerOutputVirtualDesktops true
 
   kwriteconfig6 --file kwinrc --group Desktops --key NavigationWrapsAround true
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.taskmanager as TaskManager
@@ -13,10 +14,28 @@ PlasmoidItem {
         id: virtualDesktopInfo
     }
 
+    property int screenDesktopRev: 0
+
+    Connections {
+        target: virtualDesktopInfo
+        function onCurrentDesktopChanged() { root.screenDesktopRev++; }
+        function onCurrentDesktopForScreenChanged(screenName) { root.screenDesktopRev++; }
+    }
+
+    readonly property var activeDesktopId: {
+        var _rev = root.screenDesktopRev;
+        if (typeof virtualDesktopInfo.currentDesktopByScreenName === "function" && Screen && Screen.name) {
+            var byScreen = virtualDesktopInfo.currentDesktopByScreenName(Screen.name);
+            if (byScreen) return byScreen;
+        }
+        return virtualDesktopInfo.currentDesktop;
+    }
+
     TaskManager.TasksModel {
         id: allTasks
         filterByVirtualDesktop: false
-        filterByScreen: false
+        filterByScreen: Boolean(Plasmoid.containment && Plasmoid.containment.screenGeometry.width > 0)
+        screenGeometry: Plasmoid.containment ? Plasmoid.containment.screenGeometry : Qt.rect(0, 0, 0, 0)
         filterByActivity: true
         groupMode: TaskManager.TasksModel.GroupDisabled
     }
@@ -57,13 +76,14 @@ PlasmoidItem {
     Component.onCompleted: refreshOccupied()
 
     function switchToDesktop(oneBasedIndex) {
-        DBus.SessionBus.asyncCall({
+        var msg = new DBus.dbusMessage({
             service: "org.kde.KWin",
             path: "/KWin",
             iface: "org.kde.KWin",
             member: "setCurrentDesktop",
-            arguments: [DBus.int32(oneBasedIndex)]
+            arguments: [new DBus.int32(oneBasedIndex)]
         });
+        DBus.SessionBus.asyncCall(msg);
     }
 
     fullRepresentation: Item {
@@ -87,7 +107,7 @@ PlasmoidItem {
             onWheel: function(wheel) {
                 var ids = virtualDesktopInfo.desktopIds;
                 if (!ids || ids.length < 2) return;
-                var cur = ids.indexOf(virtualDesktopInfo.currentDesktop);
+                var cur = ids.indexOf(root.activeDesktopId);
                 if (cur < 0) cur = 0;
                 var next = wheel.angleDelta.y > 0
                     ? (cur - 1 + ids.length) % ids.length
@@ -107,7 +127,7 @@ PlasmoidItem {
                 delegate: MouseArea {
                     id: wsItem
                     readonly property var desktopId: virtualDesktopInfo.desktopIds[index]
-                    readonly property bool isActive: desktopId === virtualDesktopInfo.currentDesktop
+                    readonly property bool isActive: desktopId === root.activeDesktopId
                     readonly property bool isOccupied: Boolean(root.occupiedMap[String(desktopId)])
                     readonly property string labelText: {
                         var names = virtualDesktopInfo.desktopNames;
