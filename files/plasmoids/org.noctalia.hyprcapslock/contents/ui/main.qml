@@ -19,11 +19,18 @@ PlasmoidItem {
 
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     Plasmoid.icon: capsLocked ? "input-caps-on" : "input-caps-off"
+    preferredRepresentation: compactRepresentation
     toolTipMainText: capsLocked ? "Bloq Mayús: ACTIVADO" : "Bloq Mayús: desactivado"
     toolTipSubText: ""
+    onExpandedChanged: if (expanded) expanded = false
 
     compactRepresentation: Item {
         id: compactRoot
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {}
+        }
 
         Rectangle {
             anchors.centerIn: parent
