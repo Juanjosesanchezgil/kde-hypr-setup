@@ -20,31 +20,19 @@ PlasmoidItem {
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     Plasmoid.icon: capsLocked ? "input-caps-on" : "input-caps-off"
     toolTipMainText: capsLocked ? "Bloq Mayús: ACTIVADO" : "Bloq Mayús: desactivado"
-    toolTipSubText: "Haz clic para alternar"
+    toolTipSubText: ""
 
     compactRepresentation: Item {
         id: compactRoot
-
-        MouseArea {
-            id: compactMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: capsState.lock(!capsState.locked)
-        }
 
         Rectangle {
             anchors.centerIn: parent
             width: Math.max(18, Math.min(parent.width - 2, 22))
             height: Math.max(16, Math.min(parent.height - 2, 20))
             radius: 5
-            color: root.capsLocked
-                ? "#d9384e"
-                : (compactMouse.containsMouse ? "#2a2a33" : "#1c1c22")
+            color: root.capsLocked ? "#d9384e" : "#1c1c22"
             border.width: 1
-            border.color: root.capsLocked
-                ? "#ff6b7f"
-                : (compactMouse.containsMouse ? "#9a9aa6" : "#686876")
+            border.color: root.capsLocked ? "#ff6b7f" : "#686876"
 
             Behavior on color { ColorAnimation { duration: 120 } }
             Behavior on border.color { ColorAnimation { duration: 120 } }
@@ -103,11 +91,6 @@ PlasmoidItem {
                     font.pixelSize: 12
                     color: root.capsLocked ? "#e8586b" : "#9a9aa6"
                 }
-            }
-
-            PlasmaComponents.Button {
-                text: root.capsLocked ? "Off" : "On"
-                onClicked: capsState.lock(!capsState.locked)
             }
         }
     }
