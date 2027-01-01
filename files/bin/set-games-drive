@@ -271,6 +271,7 @@ def main() -> int:
     )
     parser.add_argument("path", nargs="?", help="Ruta de la unidad de juegos (ej: /mnt/juegos).")
     parser.add_argument("--show", action="store_true", help="Mostrar la unidad de juegos configurada actualmente.")
+    parser.add_argument("--battlenet-only", action="store_true", help="Sincronizar solo Battle.net (usado automáticamente por el lanzador).")
     args = parser.parse_args()
 
     cfg_file = config_file_path()
@@ -299,6 +300,10 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+
+    if args.battlenet_only:
+        configure_battlenet(games_root)
+        return 0
 
     fstype = detect_fstype(games_root)
     if fstype in ("ntfs", "ntfs3", "fuseblk", "exfat", "vfat"):

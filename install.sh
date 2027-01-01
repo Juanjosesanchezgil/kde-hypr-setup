@@ -1412,6 +1412,9 @@ if [[ -f "${HOME}/.config/kde-hypr-setup/games-drive" ]]; then
     if [[ -d "${WINEPREFIX}/dosdevices" ]]; then
       ln -sfn "${GAMES_DRIVE}/Battle.net" "${WINEPREFIX}/dosdevices/g:"
     fi
+    if [[ -x "${HOME}/.local/bin/set-games-drive" && -d "${WINEPREFIX}/drive_c/users" ]]; then
+      "${HOME}/.local/bin/set-games-drive" --battlenet-only "${GAMES_DRIVE}" >/dev/null 2>&1 || true
+    fi
   fi
 fi
 
