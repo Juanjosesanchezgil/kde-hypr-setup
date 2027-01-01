@@ -603,6 +603,16 @@ def main() -> int:
             except OSError:
                 pass
 
+            set_games_bin = Path(__file__).resolve().parent / "set-games-drive"
+            if set_games_bin.is_file() and os.access(mp, os.W_OK):
+                try:
+                    g_ans = input(f"    ¿Usar {mp} como unidad predeterminada de juegos (Steam, Battle.net, Lutris, Heroic)? [s/N]: ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    print()
+                    g_ans = "n"
+                if g_ans in ("s", "si", "sí", "y", "yes"):
+                    subprocess.run([sys.executable, str(set_games_bin), mp], check=False)
+
     if not mounted_any:
         # Si al final no se montó ninguna nueva entrada, limpiar backup innecesario si fstab no cambió
         if fstab_path.read_text(encoding="utf-8") == original_fstab:

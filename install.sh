@@ -269,7 +269,7 @@ software_detail_for() {
       ;;
     mount-disks)
       if [[ "$IS_CACHYOS" == "true" ]]; then
-        echo "asistente interactivo ~/.local/bin/mount-disks (fstab por UUID + ocultación en Dolphin)"
+        echo "asistente interactivo ~/.local/bin/mount-disks + ~/.local/bin/set-games-drive (fstab por UUID, ocultación en Dolphin y biblioteca de juegos)"
       else
         echo "asistente interactivo ~/.local/bin/mount-disks + partitionmanager"
       fi
@@ -1405,6 +1405,16 @@ if [[ -z "${PROTONPATH:-}" ]]; then
   fi
 fi
 
+if [[ -f "${HOME}/.config/kde-hypr-setup/games-drive" ]]; then
+  GAMES_DRIVE="$(head -n 1 "${HOME}/.config/kde-hypr-setup/games-drive" | tr -d '\r')"
+  if [[ -n "${GAMES_DRIVE}" && -d "${GAMES_DRIVE}" ]]; then
+    mkdir -p "${GAMES_DRIVE}/Battle.net"
+    if [[ -d "${WINEPREFIX}/dosdevices" ]]; then
+      ln -sfn "${GAMES_DRIVE}/Battle.net" "${WINEPREFIX}/dosdevices/g:"
+    fi
+  fi
+fi
+
 LAUNCHER_EXE="${WINEPREFIX}/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
 SETUP_EXE="${WINEPREFIX}/Battle.net-Setup.exe"
 SETUP_URL="https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe"
@@ -1526,8 +1536,8 @@ install_kde_theme_and_config() {
     "${HOME}/.config/fish/conf.d" \
     "${HOME}/.config/kitty"
 
-  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${HOME}/.local/bin/"
-  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks"
+  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${FILES_DIR}/bin/set-games-drive" "${HOME}/.local/bin/"
+  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks" "${HOME}/.local/bin/set-games-drive"
 
   sed "s|@HOME@|${HOME}|g" "${FILES_DIR}/applications/toggle-tiling.desktop" > "${HOME}/.local/share/applications/toggle-tiling.desktop"
 
@@ -2289,6 +2299,10 @@ configure_internal_disks() {
   if [[ -f "${FILES_DIR}/bin/mount-disks" ]]; then
     cp -a "${FILES_DIR}/bin/mount-disks" "${HOME}/.local/bin/mount-disks"
     chmod +x "${HOME}/.local/bin/mount-disks"
+  fi
+  if [[ -f "${FILES_DIR}/bin/set-games-drive" ]]; then
+    cp -a "${FILES_DIR}/bin/set-games-drive" "${HOME}/.local/bin/set-games-drive"
+    chmod +x "${HOME}/.local/bin/set-games-drive"
   fi
 
   if [[ "$SKIP_DISKS" == "true" ]]; then

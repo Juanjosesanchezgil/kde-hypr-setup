@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Configura una unidad/carpeta como biblioteca de juegos para Steam, Battle.net, Lutris y Heroic."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def config_file_path() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else (Path.home() / ".config")
+    return base / "kde-hypr-setup" / "games-drive"
+
+
+def detect_fstype(target: Path) -> str:
+    res = subprocess.run(
+        ["findmnt", "-no", "FSTYPE", "--target", str(target)],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode == 0:
+        return (res.stdout or "").strip().lower()
+    return ""
+
+
+def process_running(pattern: str) -> bool:
+    res = subprocess.run(["pgrep", "-fi", pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return res.returncode == 0
+
+
+def deterministic_content_id(path_str: str) -> str:
+    digest = hashlib.sha256(path_str.encode("utf-8")).digest()
+    val = int.from_bytes(digest[:8], "big") & 0x7FFFFFFFFFFFFFFF
+    return str(val or 1)
+
+
+def parse_vdf_library_paths(text: str) -> tuple[set[str], int]:
+    paths: set[str] = set()
+    max_idx = -1
+    for m in re.finditer(r'^\s*"(\d+)"\s*$', text, re.MULTILINE):
+        idx = int(m.group(1))
+        if idx > max_idx:
+            max_idx = idx
+    for m in re.finditer(r'"path"\s+"([^"]+)"', text):
+        paths.add(os.path.normpath(m.group(1)))
+    return paths, max_idx
+
+
+def configure_steam(games_root: Path) -> None:
+    steam_lib = games_root / "SteamLibrary"
+    steamapps = steam_lib / "steamapps"
+    steamapps.mkdir(parents=True, exist_ok=True)
+
+    content_id = deterministic_content_id(str(steam_lib))
+    lib_vdf = steam_lib / "libraryfolder.vdf"
+    if not lib_vdf.exists():
+        label = games_root.name or "Juegos"
+        lib_vdf.write_text(
+            '"libraryfolder"\n'
+            '{\n'
+            f'\t"contentid"\t\t"{content_id}"\n'
+            f'\t"label"\t\t"{label}"\n'
+            '}\n',
+            encoding="utf-8",
+        )
+    else:
+        m = re.search(r'"contentid"\s+"(\d+)"', lib_vdf.read_text(encoding="utf-8", errors="ignore"))
+        if m:
+            content_id = m.group(1)
+
+    steam_root = Path.home() / ".local" / "share" / "Steam"
+    vdf_targets = [
+        steam_root / "steamapps" / "libraryfolders.vdf",
+        steam_root / "config" / "libraryfolders.vdf",
+    ]
+    existing_targets = [p for p in vdf_targets if p.is_file()]
+    if not existing_targets:
+        print(f"    [Steam] Biblioteca preparada en {steam_lib} (inicia Steam una vez para registrarla).")
+        return
+
+    if process_running(r"/steam(\s|$)|steamwebhelper"):
+        print("    [Steam] Aviso: Steam está abierto; ciérralo y reejecuta 'set-games-drive' para evitar que sobrescriba libraryfolders.vdf.")
+        return
+
+    norm_lib = os.path.normpath(str(steam_lib))
+    label = games_root.name or "Juegos"
+    updated_any = False
+
+    seen_real: set[str] = set()
+    for vdf_path in existing_targets:
+        real = str(vdf_path.resolve())
+        if real in seen_real:
+            continue
+        seen_real.add(real)
+
+        text = vdf_path.read_text(encoding="utf-8", errors="ignore")
+        paths, max_idx = parse_vdf_library_paths(text)
+        if norm_lib in paths:
+            continue
+
+        last_brace = text.rfind("}")
+        if last_brace == -1:
+            continue
+
+        next_idx = max_idx + 1
+        block = (
+            f'\t"{next_idx}"\n'
+            '\t{\n'
+            f'\t\t"path"\t\t"{norm_lib}"\n'
+            f'\t\t"label"\t\t"{label}"\n'
+            f'\t\t"contentid"\t\t"{content_id}"\n'
+            '\t\t"totalsize"\t\t"0"\n'
+            '\t\t"update_clean_bytes_tally"\t\t"0"\n'
+            '\t\t"time_last_update_verified"\t\t"0"\n'
+            '\t\t"apps"\n'
+            '\t\t{\n'
+            '\t\t}\n'
+            '\t}\n'
+        )
+        backup = vdf_path.with_suffix(".vdf.bak")
+        if not backup.exists():
+            shutil.copy2(vdf_path, backup)
+        prefix = text[:last_brace]
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        vdf_path.write_text(prefix + block + text[last_brace:], encoding="utf-8")
+        updated_any = True
+
+    if updated_any:
+        print(f"    [Steam] Biblioteca añadida: {steam_lib}")
+        print("            (En Steam -> Ajustes -> Almacenamiento, pulsa la estrella ⭐ en esa unidad para fijarla como predeterminada si aún marca ~/.local/share/Steam.)")
+    else:
+        print(f"    [Steam] Biblioteca ya registrada: {steam_lib}")
+
+
+def configure_battlenet(games_root: Path) -> None:
+    bnet_games = games_root / "Battle.net"
+    bnet_games.mkdir(parents=True, exist_ok=True)
+
+    wine_prefix = Path.home() / ".wine-battlenet"
+    dosdevices = wine_prefix / "dosdevices"
+    if dosdevices.is_dir():
+        g_link = dosdevices / "g:"
+        if g_link.is_symlink() or g_link.exists():
+            if g_link.is_symlink() or g_link.is_file():
+                g_link.unlink()
+        if not g_link.exists():
+            g_link.symlink_to(bnet_games)
+        print(f"    [Battle.net] Unidad G:\\ enlazada a {bnet_games}")
+    else:
+        print(f"    [Battle.net] Carpeta creada en {bnet_games} (G:\\ se enlazará automáticamente al abrir 'battlenet').")
+
+    users_dir = wine_prefix / "drive_c" / "users"
+    if not users_dir.is_dir():
+        return
+
+    if process_running(r"Battle\.net\.exe"):
+        print("    [Battle.net] Aviso: Battle.net está abierto; ciérralo y reejecuta 'set-games-drive' para guardar DefaultInstallPath.")
+        return
+
+    cfg_files = [
+        u / "AppData" / "Roaming" / "Battle.net" / "Battle.net.config"
+        for u in users_dir.iterdir()
+        if u.is_dir() and u.name.lower() != "public"
+    ]
+    existing_cfgs = [c for c in cfg_files if c.is_file()]
+    for cfg_path in existing_cfgs:
+        try:
+            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        client = data.setdefault("Client", {})
+        if not isinstance(client, dict):
+            continue
+        install = client.setdefault("Install", {})
+        if not isinstance(install, dict):
+            install = {}
+            client["Install"] = install
+        install["DefaultInstallPath"] = "G:\\"
+        backup = cfg_path.with_suffix(".config.bak")
+        if not backup.exists():
+            shutil.copy2(cfg_path, backup)
+        cfg_path.write_text(json.dumps(data, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"    [Battle.net] DefaultInstallPath configurado a G:\\ en {cfg_path}")
+
+
+def configure_lutris(games_root: Path) -> None:
+    lutris_games = games_root / "Lutris"
+    lutris_games.mkdir(parents=True, exist_ok=True)
+
+    cfg_dir = Path.home() / ".config" / "lutris"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    sys_yml = cfg_dir / "system.yml"
+
+    if sys_yml.is_file():
+        lines = sys_yml.read_text(encoding="utf-8", errors="ignore").splitlines()
+        out: list[str] = []
+        in_system = False
+        replaced = False
+        found_system = False
+        for line in lines:
+            stripped = line.strip()
+            if re.match(r"^[A-Za-z0-9_-]+:\s*$", stripped):
+                if in_system and not replaced:
+                    out.append(f"  game_path: {lutris_games}")
+                    replaced = True
+                in_system = (stripped == "system:")
+                if in_system:
+                    found_system = True
+                out.append(line)
+                continue
+            if in_system and re.match(r"^\s+game_path\s*:", line):
+                out.append(f"  game_path: {lutris_games}")
+                replaced = True
+                continue
+            out.append(line)
+        if in_system and not replaced:
+            out.append(f"  game_path: {lutris_games}")
+            replaced = True
+        if not found_system:
+            if out and out[-1].strip():
+                out.append("")
+            out.append("system:")
+            out.append(f"  game_path: {lutris_games}")
+        sys_yml.write_text("\n".join(out) + "\n", encoding="utf-8")
+    else:
+        sys_yml.write_text(f"system:\n  game_path: {lutris_games}\n", encoding="utf-8")
+
+    print(f"    [Lutris] Ruta predeterminada configurada en {lutris_games}")
+
+
+def configure_heroic(games_root: Path) -> None:
+    heroic_games = games_root / "Heroic"
+    heroic_prefixes = heroic_games / "Prefixes"
+    heroic_games.mkdir(parents=True, exist_ok=True)
+    heroic_prefixes.mkdir(parents=True, exist_ok=True)
+
+    cfg_dir = Path.home() / ".config" / "heroic"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    cfg_json = cfg_dir / "config.json"
+
+    data: dict = {}
+    if cfg_json.is_file():
+        try:
+            parsed = json.loads(cfg_json.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                data = parsed
+        except Exception:
+            data = {}
+
+    defaults = data.setdefault("defaultSettings", {})
+    if not isinstance(defaults, dict):
+        defaults = {}
+        data["defaultSettings"] = defaults
+    defaults["defaultInstallPath"] = str(heroic_games)
+    defaults["defaultWinePrefix"] = str(heroic_prefixes)
+
+    cfg_json.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"    [Heroic] Ruta predeterminada configurada en {heroic_games}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Configura una unidad/carpeta como biblioteca predeterminada para Steam, Battle.net, Lutris y Heroic."
+    )
+    parser.add_argument("path", nargs="?", help="Ruta de la unidad de juegos (ej: /mnt/juegos).")
+    parser.add_argument("--show", action="store_true", help="Mostrar la unidad de juegos configurada actualmente.")
+    args = parser.parse_args()
+
+    cfg_file = config_file_path()
+    if args.show:
+        if cfg_file.is_file():
+            print(cfg_file.read_text(encoding="utf-8").strip())
+            return 0
+        print("No hay ninguna unidad de juegos configurada.")
+        return 1
+
+    raw_path = args.path
+    if not raw_path and cfg_file.is_file():
+        raw_path = cfg_file.read_text(encoding="utf-8").strip()
+    if not raw_path:
+        parser.print_help()
+        return 1
+
+    games_root = Path(os.path.normpath(os.path.expanduser(raw_path)))
+    if not games_root.is_dir():
+        print(f"Error: '{games_root}' no existe o no es un directorio montado.", file=sys.stderr)
+        return 1
+    if not os.access(games_root, os.W_OK):
+        print(
+            f"Error: tu usuario no tiene permisos de escritura en '{games_root}'.\n"
+            f"       Ejecuta: sudo chown {os.getuid()}:{os.getgid()} '{games_root}'",
+            file=sys.stderr,
+        )
+        return 1
+
+    fstype = detect_fstype(games_root)
+    if fstype in ("ntfs", "ntfs3", "fuseblk", "exfat", "vfat"):
+        print(
+            f"Aviso: '{games_root}' usa '{fstype}'. Para Steam/Proton y Battle.net se recomienda btrfs o ext4.",
+            file=sys.stderr,
+        )
+
+    print(f"==> [Juegos] Configurando biblioteca de juegos en {games_root} ({fstype or 'filesystem'})...")
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
+    cfg_file.write_text(f"{games_root}\n", encoding="utf-8")
+
+    configure_steam(games_root)
+    configure_battlenet(games_root)
+    configure_lutris(games_root)
+    configure_heroic(games_root)
+
+    print(f"==> [Juegos] Listo. Unidad guardada en {cfg_file}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
