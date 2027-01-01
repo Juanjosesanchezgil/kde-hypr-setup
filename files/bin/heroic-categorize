@@ -1,0 +1,648 @@
+#!/usr/bin/env python3
+"""Categorizador y catálogo interactivo para la biblioteca de Heroic Games Launcher (Epic, GOG, Amazon)."""
+
+import argparse
+import datetime
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+GENRE_MAP = {
+    "Role-playing (RPG)": "RPG",
+    "Real Time Strategy (RTS)": "Strategy",
+    "Turn-based Strategy": "Strategy",
+    "Point-and-click": "Adventure",
+    "Shooter": "Action",
+    "Simulator": "Simulation",
+    "Экшены": "Action",
+    "Massively Multiplayer": "MMO",
+    "Free To Play": "Free to Play",
+}
+
+
+def resolve_heroic_dir(custom: str | None) -> Path:
+    if custom:
+        return Path(custom).expanduser().resolve()
+    env_dir = os.environ.get("HEROIC_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    home = Path.home()
+    flatpak = home / ".var" / "app" / "com.heroicgameslauncher.hgl" / "config" / "heroic"
+    if flatpak.is_dir():
+        return flatpak
+    return home / ".config" / "heroic"
+
+
+def cache_file_path() -> Path:
+    xdg_cache = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg_cache) if xdg_cache else (Path.home() / ".cache")
+    return base / "heroic-categorize" / "cache.json"
+
+
+def default_html_path() -> Path:
+    return Path.home() / ".local" / "share" / "heroic-catalog.html"
+
+
+def normalize_title(title: str) -> str:
+    if title.strip().lower() == "fallout":
+        return "Fallout: A Post Nuclear Role Playing Game"
+    t = title.strip()
+    t = re.sub(r"[™®©]", "", t)
+    t = re.sub(
+        r"\s*[-–:]\s*(Gold|Deluxe|Standard|Complete|Enhanced|Definitive|Ultimate|Game of the Year|GOTY|"
+        r"Anniversary|Collector'?s?|Special|Director'?s?\s*Cut|Digital\s+Deluxe|Premium)\s*"
+        r"(Edition|Pack|Bundle|Collection)?.*$",
+        "",
+        t,
+        flags=re.IGNORECASE,
+    )
+    t = re.sub(
+        r"\s*\(?(Standard|Deluxe|Gold|Complete|Ultimate|Classic|GOTY|Enhanced|Definitive)\s*"
+        r"(Edition|Pack|Bundle)?\)?$",
+        "",
+        t,
+        flags=re.IGNORECASE,
+    )
+    t = re.sub(r"\s*[-–]\s*Season\s*\d+.*$", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s*[-–]\s*PC$", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s*\(\d{4}\)$", "", t)
+    return re.sub(r"\s+", " ", t).strip() or title.strip()
+
+
+def clean_compare(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def fetch_json(url: str, retries: int = 3) -> dict | None:
+    for attempt in range(retries):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw = resp.read().decode("utf-8", errors="ignore").strip()
+                if not raw:
+                    return None
+                return json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504):
+                wait = min(30, 3 * (2 ** attempt))
+                time.sleep(wait)
+                continue
+            return None
+        except Exception:
+            if attempt < retries - 1:
+                time.sleep(2)
+                continue
+            return None
+    return None
+
+
+def search_steam(title: str, cache: dict) -> tuple[dict | None, bool]:
+    cleaned = normalize_title(title)
+    key = f"search:{cleaned.lower()}"
+    if key in cache:
+        return cache[key], False
+
+    url = f"https://store.steampowered.com/api/storesearch/?term={urllib.parse.quote(cleaned)}&l=english&cc=US"
+    data = fetch_json(url)
+    if data is None:
+        return None, True
+
+    items = data.get("items") or []
+    if not items:
+        cache[key] = None
+        return None, True
+
+    target = clean_compare(cleaned)
+    best = next((it for it in items if clean_compare(it.get("name", "")) == target), None)
+    if not best:
+        best = next((it for it in items if clean_compare(it.get("name", "")).startswith(target)), None)
+    if not best:
+        # Evitar falsos positivos absurdos: exigir al menos una palabra significativa en común
+        target_words = {w for w in re.findall(r"[a-z0-9]+", cleaned.lower()) if len(w) >= 3}
+        for it in items:
+            cand_words = {w for w in re.findall(r"[a-z0-9]+", (it.get("name") or "").lower()) if len(w) >= 3}
+            if target_words and (target_words & cand_words):
+                best = it
+                break
+    if not best:
+        cache[key] = None
+        return None, True
+
+    metascore = best.get("metascore")
+    try:
+        metascore = int(metascore) if metascore not in (None, "", 0) else None
+    except (TypeError, ValueError):
+        metascore = None
+
+    result = {
+        "id": best["id"],
+        "name": best.get("name", ""),
+        "metascore": metascore,
+        "image": best.get("tiny_image") or "",
+    }
+    cache[key] = result
+    return result, True
+
+
+def fetch_steamspy(appid: int, cache: dict) -> tuple[dict | None, bool]:
+    key = f"spy:{appid}"
+    if key in cache:
+        return cache[key], False
+
+    url = f"https://steamspy.com/api.php?request=appdetails&appid={appid}"
+    data = fetch_json(url)
+    if data is None:
+        return None, True
+
+    raw_genres = [g.strip() for g in (data.get("genre") or "").split(",") if g.strip()]
+    genres = []
+    for g in raw_genres:
+        ng = GENRE_MAP.get(g, g)
+        if ng and ng not in genres:
+            genres.append(ng)
+
+    tags_obj = data.get("tags")
+    tags: list[str] = []
+    if isinstance(tags_obj, dict):
+        tags = [k for k, _ in sorted(tags_obj.items(), key=lambda kv: kv[1], reverse=True)]
+
+    pos = int(data.get("positive") or 0)
+    neg = int(data.get("negative") or 0)
+    total = pos + neg
+    pct = round((pos / total) * 100, 1) if total > 0 else None
+
+    result = {
+        "genres": genres,
+        "tags": tags[:12],
+        "positive": pos,
+        "negative": neg,
+        "total_reviews": total,
+        "review_pct": pct,
+    }
+    cache[key] = result
+    return result, True
+
+
+def review_tier(pct: float | None, total: int) -> tuple[str | None, str]:
+    if pct is None or total < 10:
+        return None, "Sin suficientes reseñas"
+    if pct >= 90:
+        return "⭐ 90%+ Imprescindibles", f"Muy altas ({pct:.0f}%)"
+    if pct >= 80:
+        return "⭐ 80-89% Muy buenos", f"Muy positivas ({pct:.0f}%)"
+    if pct >= 70:
+        return "⭐ 70-79% Buenos", f"Positivas ({pct:.0f}%)"
+    return "⭐ <70% Variados", f"Variadas ({pct:.0f}%)"
+
+
+def load_gog_api_cache(heroic_dir: Path) -> dict:
+    p = heroic_dir / "store_cache" / "gog_api_info.json"
+    if not p.is_file():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return {}
+
+
+def gog_fallback_genres(gog_api: dict, title: str, app_name: str) -> list[str]:
+    if not gog_api:
+        return []
+    entry = gog_api.get(f"gog_{app_name}")
+    raw_genres: list[str] = []
+    if isinstance(entry, dict):
+        genres = ((entry.get("game") or {}).get("genres")) or []
+        for g in genres:
+            nm = g.get("name")
+            if isinstance(nm, dict):
+                val = nm.get("*") or nm.get("en-US") or ""
+            else:
+                val = nm or g.get("slug") or ""
+            if val:
+                raw_genres.append(str(val))
+    if not raw_genres:
+        low_title = title.lower()
+        for val in gog_api.values():
+            if not isinstance(val, dict):
+                continue
+            gt = val.get("title")
+            g_str = (gt.get("*") or gt.get("en-US") or "") if isinstance(gt, dict) else str(gt or "")
+            if g_str.lower() == low_title:
+                genres = ((val.get("game") or {}).get("genres")) or []
+                for g in genres:
+                    nm = g.get("name")
+                    s = (nm.get("*") or nm.get("en-US") or "") if isinstance(nm, dict) else (nm or g.get("slug") or "")
+                    if s:
+                        raw_genres.append(str(s))
+                break
+
+    out: list[str] = []
+    for g in raw_genres:
+        ng = GENRE_MAP.get(g.strip(), g.strip())
+        if ng and ng not in out:
+            out.append(ng)
+    return out
+
+
+def load_heroic_games(heroic_dir: Path) -> list[dict]:
+    games: list[dict] = []
+    sources = [
+        ("store_cache/legendary_library.json", "library", "legendary", "Epic"),
+        ("store_cache/gog_library.json", "games", "gog", "GOG"),
+        ("store_cache/nile_library.json", "library", "nile", "Amazon"),
+    ]
+    for rel, key, default_runner, store_label in sources:
+        p = heroic_dir / rel
+        if not p.is_file():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:
+            continue
+        items = data.get(key) or data.get("games") or data.get("library") or []
+        for g in items:
+            if not isinstance(g, dict):
+                continue
+            if (g.get("install") or {}).get("is_dlc"):
+                continue
+            title = (g.get("title") or "").strip()
+            app_name = (g.get("app_name") or "").strip()
+            if not title or not app_name:
+                continue
+            runner = g.get("runner") or default_runner
+            art = g.get("art_cover") or g.get("art_square") or ""
+            games.append({
+                "title": title,
+                "app_name": app_name,
+                "runner": runner,
+                "store": store_label,
+                "id": f"{app_name}_{runner}",
+                "art": art,
+            })
+    return games
+
+
+def is_heroic_running() -> bool:
+    for name in ("heroic", "Heroic"):
+        if subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return True
+    return False
+
+
+def generate_html_catalog(records: list[dict], out_path: Path) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    all_genres = sorted({g for r in records for g in r["genres"]})
+    all_stores = sorted({r["store"] for r in records})
+
+    payload = json.dumps(records, ensure_ascii=False).replace("</", "<\\/")
+    genres_json = json.dumps(all_genres, ensure_ascii=False)
+    stores_json = json.dumps(all_stores, ensure_ascii=False)
+    generated_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    doc = f"""<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catálogo Heroic · Ronin Noir ({len(records)} juegos)</title>
+<style>
+  :root {{
+    --bg: #141418; --card: #1b1b22; --card2: #22222b; --border: #34343f;
+    --text: #e6e6eb; --muted: #9a9aa6; --accent: #d9384e; --accent2: #e8586b;
+    --green: #9ece9e; --amber: #e8c28a; --blue: #9aa8c7;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }}
+  header {{ position: sticky; top: 0; z-index: 10; background: rgba(20,20,24,0.95); backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border); padding: 14px 20px; }}
+  .top {{ display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; margin-bottom: 10px; }}
+  h1 {{ margin: 0; font-size: 18px; letter-spacing: 0.2px; }}
+  h1 span {{ color: var(--accent2); }}
+  .meta {{ color: var(--muted); font-size: 12px; }}
+  .controls {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
+  input, select {{ background: var(--card); color: var(--text); border: 1px solid var(--border);
+                   border-radius: 8px; padding: 7px 10px; font-size: 13px; }}
+  input[type=search] {{ min-width: 240px; flex: 1; }}
+  input:focus, select:focus {{ outline: none; border-color: var(--accent); }}
+  .count {{ font-size: 13px; color: var(--muted); margin-left: auto; }}
+  main {{ padding: 18px 20px 40px; max-width: 1600px; margin: 0 auto; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }}
+  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+           display: flex; flex-direction: column; transition: border-color .15s; }}
+  .card:hover {{ border-color: var(--accent); }}
+  .banner {{ height: 112px; background: #101014; position: relative; overflow: hidden; }}
+  .banner img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+  .store-badge {{ position: absolute; top: 8px; left: 8px; font-size: 11px; font-weight: 700;
+                  padding: 3px 8px; border-radius: 999px; background: rgba(20,20,24,0.88); border: 1px solid var(--border); }}
+  .score-badge {{ position: absolute; top: 8px; right: 8px; font-size: 12px; font-weight: 700;
+                  padding: 3px 8px; border-radius: 999px; background: rgba(20,20,24,0.92); border: 1px solid var(--border); }}
+  .score-high {{ color: var(--green); border-color: rgba(158,206,158,0.45); }}
+  .score-mid {{ color: var(--amber); border-color: rgba(232,194,138,0.45); }}
+  .score-low {{ color: var(--accent2); border-color: rgba(232,88,107,0.45); }}
+  .body {{ padding: 11px 12px 12px; display: flex; flex-direction: column; gap: 7px; flex: 1; }}
+  .title {{ font-weight: 700; font-size: 14px; line-height: 1.25; }}
+  .stats {{ font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }}
+  .meta-score {{ color: var(--blue); font-weight: 600; }}
+  .pills {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }}
+  .pill {{ font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--card2);
+           border: 1px solid var(--border); color: var(--text); }}
+  .pill.tag {{ color: var(--muted); border-color: rgba(52,52,63,0.65); }}
+  a.steam-link {{ color: var(--accent2); text-decoration: none; font-size: 11px; margin-left: auto; }}
+  a.steam-link:hover {{ text-decoration: underline; }}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Catálogo <span>Heroic</span> · Ronin Noir</h1>
+    <div class="meta">Actualizado: {html.escape(generated_at)} · {len(records)} juegos</div>
+  </div>
+  <div class="controls">
+    <input id="q" type="search" placeholder="Buscar juego o tag (ej: roguelike, coop, witcher)...">
+    <select id="store"><option value="">Todas las tiendas</option></select>
+    <select id="genre"><option value="">Todos los géneros</option></select>
+    <select id="minScore">
+      <option value="0">Cualquier nota</option>
+      <option value="90">⭐ 90%+ (Imprescindibles)</option>
+      <option value="80">⭐ 80%+ (Muy buenos)</option>
+      <option value="70">⭐ 70%+ (Buenos)</option>
+    </select>
+    <select id="minReviews">
+      <option value="0">Cualquier nº reseñas</option>
+      <option value="100">≥ 100 reseñas</option>
+      <option value="1000">≥ 1.000 reseñas</option>
+      <option value="5000">≥ 5.000 reseñas</option>
+    </select>
+    <select id="sort">
+      <option value="score">Ordenar: Mejor valoración Steam</option>
+      <option value="metacritic">Ordenar: Mayor Metacritic</option>
+      <option value="reviews">Ordenar: Más reseñas</option>
+      <option value="title">Ordenar: Título A-Z</option>
+    </select>
+    <span class="count" id="count"></span>
+  </div>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+const GAMES = {payload};
+const GENRES = {genres_json};
+const STORES = {stores_json};
+
+const storeSel = document.getElementById('store');
+STORES.forEach(s => {{ const o = document.createElement('option'); o.value = s; o.textContent = s; storeSel.appendChild(o); }});
+const genreSel = document.getElementById('genre');
+GENRES.forEach(g => {{ const o = document.createElement('option'); o.value = g; o.textContent = g; genreSel.appendChild(o); }});
+
+const esc = s => String(s || '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}})[c]);
+
+function render() {{
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const st = storeSel.value;
+  const gn = genreSel.value;
+  const minS = Number(document.getElementById('minScore').value);
+  const minR = Number(document.getElementById('minReviews').value);
+  const sortBy = document.getElementById('sort').value;
+
+  let list = GAMES.filter(g => {{
+    if (st && g.store !== st) return false;
+    if (gn && !g.genres.includes(gn)) return false;
+    if (minS > 0 && (g.review_pct === null || g.review_pct < minS || g.total_reviews < 10)) return false;
+    if (minR > 0 && g.total_reviews < minR) return false;
+    if (q) {{
+      const hay = (g.title + ' ' + g.genres.join(' ') + ' ' + g.tags.join(' ')).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }}
+    return true;
+  }});
+
+  list.sort((a, b) => {{
+    if (sortBy === 'title') return a.title.localeCompare(b.title);
+    if (sortBy === 'metacritic') return (b.metascore || -1) - (a.metascore || -1) || (b.review_pct || -1) - (a.review_pct || -1);
+    if (sortBy === 'reviews') return (b.total_reviews || 0) - (a.total_reviews || 0);
+    const sa = (a.total_reviews >= 10 && a.review_pct !== null) ? a.review_pct : -1;
+    const sb = (b.total_reviews >= 10 && b.review_pct !== null) ? b.review_pct : -1;
+    return sb - sa || (b.total_reviews || 0) - (a.total_reviews || 0);
+  }});
+
+  document.getElementById('count').textContent = `${{list.length}} / ${{GAMES.length}} juegos`;
+  const grid = document.getElementById('grid');
+  const shown = list.slice(0, 400);
+  grid.innerHTML = shown.map(g => {{
+    const hasPct = g.review_pct !== null && g.total_reviews >= 10;
+    const scClass = !hasPct ? '' : (g.review_pct >= 80 ? 'score-high' : (g.review_pct >= 70 ? 'score-mid' : 'score-low'));
+    const scText = hasPct ? `⭐ ${{Math.round(g.review_pct)}}%` : 'Sin nota';
+    const meta = g.metascore ? `<span class="meta-score">MC ${{g.metascore}}</span>` : '';
+    const revs = g.total_reviews > 0 ? `${{g.total_reviews.toLocaleString('es-ES')}} reseñas` : 'Sin datos Steam';
+    const link = g.steam_id ? `<a class="steam-link" href="https://store.steampowered.com/app/${{g.steam_id}}/" target="_blank" rel="noreferrer">Steam ↗</a>` : '';
+    const img = g.image ? `<img loading="lazy" src="${{esc(g.image)}}" alt="">` : '';
+    const gpills = g.genres.map(x => `<span class="pill">${{esc(x)}}</span>`).join('');
+    const tpills = g.tags.filter(t => !g.genres.includes(t)).slice(0, 4).map(x => `<span class="pill tag">${{esc(x)}}</span>`).join('');
+    return `<article class="card">
+      <div class="banner">${{img}}<span class="store-badge">${{esc(g.store)}}</span><span class="score-badge ${{scClass}}">${{scText}}</span></div>
+      <div class="body">
+        <div class="title">${{esc(g.title)}}</div>
+        <div class="stats"><span>${{revs}}</span>${{meta}}${{link}}</div>
+        <div class="pills">${{gpills}}${{tpills}}</div>
+      </div>
+    </article>`;
+  }}).join('') + (list.length > 400 ? `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:16px">Mostrando los primeros 400 resultados de ${{list.length}}. Usa los filtros para acotar.</div>` : '');
+}}
+
+['q','store','genre','minScore','minReviews','sort'].forEach(id => {{
+  document.getElementById(id).addEventListener('input', render);
+  document.getElementById(id).addEventListener('change', render);
+}});
+render();
+</script>
+</body>
+</html>
+"""
+    out_path.write_text(doc, encoding="utf-8")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Categoriza tu biblioteca de Heroic (Epic/GOG/Amazon) por género y puntuación y genera un catálogo HTML."
+    )
+    parser.add_argument("--apply", action="store_true", help="Escribir las categorías en Heroic config.json (crea backup).")
+    parser.add_argument("--clean", action="store_true", help="Reemplazar categorías existentes en lugar de fusionar.")
+    parser.add_argument("--source", choices=("steam", "community", "both"), default="steam",
+                        help="Categorías para Heroic: steam (géneros limpios, por defecto), community (tags) o both.")
+    parser.add_argument("--top-tags", type=int, default=4, help="Número de tags comunitarios por juego (si source=community/both).")
+    parser.add_argument("--no-reviews", action="store_true", help="No crear categorías de franja de valoración (⭐ 90%%+, etc.).")
+    parser.add_argument("--html", default=str(default_html_path()), help="Ruta del catálogo HTML interactivo.")
+    parser.add_argument("--no-html", action="store_true", help="No generar catálogo HTML.")
+    parser.add_argument("--config-dir", default=None, help="Directorio raíz de configuración de Heroic.")
+    parser.add_argument("--limit", type=int, default=0, help="Procesar solo los primeros N juegos (para pruebas rápidas).")
+    parser.add_argument("--delay", type=float, default=0.35, help="Pausa en segundos entre peticiones de red (por defecto 0.35).")
+    args = parser.parse_args()
+
+    heroic_dir = resolve_heroic_dir(args.config_dir)
+    config_path = heroic_dir / "store" / "config.json"
+    if not config_path.is_file():
+        print(f"Error: no se encontró {config_path}. Abre Heroic al menos una vez e inicia sesión.", file=sys.stderr)
+        return 1
+
+    games = load_heroic_games(heroic_dir)
+    if args.limit > 0:
+        games = games[: args.limit]
+    if not games:
+        print("No se encontraron juegos en la caché de Heroic.")
+        return 0
+
+    gog_api = load_gog_api_cache(heroic_dir)
+    cpath = cache_file_path()
+    cache: dict = {}
+    if cpath.is_file():
+        try:
+            cache = json.loads(cpath.read_text(encoding="utf-8"))
+        except Exception:
+            cache = {}
+
+    def save_cache() -> None:
+        cpath.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cpath.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(cpath)
+
+    print("==================================================================")
+    print(" Heroic Categorizer & Catálogo · kde-hypr-setup")
+    print(f" Juegos a procesar : {len(games)}")
+    print(f" Modo              : {'APLICAR en Heroic' if args.apply else 'DRY-RUN (solo vista previa + HTML)'}")
+    print(f" Categorías        : {args.source} (valoraciones={'sí' if not args.no_reviews else 'no'})")
+    print("==================================================================")
+
+    raw_cfg = config_path.read_text(encoding="utf-8")
+    cfg = json.loads(raw_cfg)
+    existing_cats = (cfg.get("games") or {}).get("customCategories") or {}
+    updated_cats: dict[str, set[str]] = {}
+    if not args.clean:
+        for k, v in existing_cats.items():
+            if isinstance(v, list):
+                updated_cats[k] = set(v)
+
+    records: list[dict] = []
+    matched = 0
+    gog_fallback = 0
+    unmatched = 0
+    net_calls = 0
+
+    try:
+        for idx, g in enumerate(games, 1):
+            match, did_net1 = search_steam(g["title"], cache)
+            if did_net1:
+                net_calls += 1
+                time.sleep(args.delay)
+
+            genres: list[str] = []
+            tags: list[str] = []
+            pct: float | None = None
+            total_rev = 0
+            metascore: int | None = None
+            steam_id: int | None = None
+            image = g["art"]
+
+            if match:
+                matched += 1
+                steam_id = match["id"]
+                metascore = match.get("metascore")
+                if not image and match.get("image"):
+                    image = match["image"]
+                spy, did_net2 = fetch_steamspy(steam_id, cache)
+                if did_net2:
+                    net_calls += 1
+                    time.sleep(args.delay)
+                if spy:
+                    genres = spy.get("genres") or []
+                    tags = spy.get("tags") or []
+                    pct = spy.get("review_pct")
+                    total_rev = int(spy.get("total_reviews") or 0)
+            if not genres:
+                fb = gog_fallback_genres(gog_api, g["title"], g["app_name"])
+                if fb:
+                    genres = fb
+                    if not match:
+                        gog_fallback += 1
+            if not match and not genres:
+                unmatched += 1
+
+            tier_cat, _ = review_tier(pct, total_rev)
+            cat_tags: list[str] = []
+            if args.source in ("steam", "both"):
+                cat_tags.extend(genres)
+            if args.source in ("community", "both"):
+                cat_tags.extend(tags[: args.top_tags])
+            if not args.no_reviews and tier_cat:
+                cat_tags.append(tier_cat)
+
+            for c in cat_tags:
+                updated_cats.setdefault(c, set()).add(g["id"])
+
+            records.append({
+                "id": g["id"],
+                "title": g["title"],
+                "store": g["store"],
+                "steam_id": steam_id,
+                "genres": genres,
+                "tags": tags[:8],
+                "review_pct": pct,
+                "total_reviews": total_rev,
+                "metascore": metascore,
+                "image": image,
+            })
+
+            if idx % 25 == 0 or idx == len(games):
+                save_cache()
+                pct_str = f"{pct:.0f}%" if pct is not None and total_rev >= 10 else "-"
+                print(f"  [{idx}/{len(games)}] {g['title']} ({g['store']}) -> {', '.join(genres) or 'sin género'} | {pct_str}")
+    finally:
+        save_cache()
+
+    final_cats = {k: sorted(v) for k, v in sorted(updated_cats.items(), key=lambda kv: kv[0].lower())}
+
+    if not args.no_html:
+        out_html = Path(args.html).expanduser()
+        generate_html_catalog(records, out_html)
+        print(f"\n==> Catálogo HTML interactivo generado en: {out_html}")
+
+    print("\n==================================================================")
+    print(f" Total procesados : {len(games)}")
+    print(f" Encontrados Steam: {matched} | Fallback GOG: {gog_fallback} | Sin datos: {unmatched}")
+    print(f" Categorías       : {len(final_cats)} (peticiones de red nuevas: {net_calls})")
+    print(" Top categorías:")
+    for cat, ids in sorted(final_cats.items(), key=lambda kv: len(kv[1]), reverse=True)[:15]:
+        print(f"   - {cat:<26} : {len(ids)} juegos")
+    print("==================================================================")
+
+    if args.apply:
+        if is_heroic_running():
+            print("\nAviso: Heroic Games Launcher está abierto. Ciérralo antes de ejecutar con --apply.", file=sys.stderr)
+            return 1
+        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        bak = config_path.with_name(f"config.json.bak-{ts}")
+        shutil.copy2(config_path, bak)
+        print(f"==> Backup guardado en: {bak}")
+        cfg.setdefault("games", {})["customCategories"] = final_cats
+        config_path.write_text(json.dumps(cfg, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"==> OK: {len(final_cats)} categorías aplicadas a {config_path}. Abre Heroic para verlas.")
+    else:
+        print("==> Modo DRY-RUN: Heroic config.json NO fue modificado (usa --apply para aplicarlo).")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

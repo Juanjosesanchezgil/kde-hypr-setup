@@ -242,9 +242,9 @@ software_detail_for() {
       ;;
     gaming)
       if [[ "$IS_CACHYOS" == "true" ]]; then
-        echo "cachyos-gaming-applications"
+        echo "cachyos-gaming-applications + ~/.local/bin/heroic-categorize (categorías y catálogo HTML de Heroic)"
       else
-        echo "steam, lutris, gamescope, mangohud, lib32-mangohud, goverlay, heroic-games-launcher-bin"
+        echo "steam, lutris, gamescope, mangohud, lib32-mangohud, goverlay, heroic-games-launcher-bin + heroic-categorize"
       fi
       ;;
     pob)
@@ -1554,8 +1554,8 @@ install_kde_theme_and_config() {
     "${HOME}/.config/fish/conf.d" \
     "${HOME}/.config/kitty"
 
-  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${FILES_DIR}/bin/set-games-drive" "${HOME}/.local/bin/"
-  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks" "${HOME}/.local/bin/set-games-drive"
+  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${FILES_DIR}/bin/set-games-drive" "${FILES_DIR}/bin/heroic-categorize" "${HOME}/.local/bin/"
+  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks" "${HOME}/.local/bin/set-games-drive" "${HOME}/.local/bin/heroic-categorize"
 
   sed "s|@HOME@|${HOME}|g" "${FILES_DIR}/applications/toggle-tiling.desktop" > "${HOME}/.local/share/applications/toggle-tiling.desktop"
 
@@ -2435,10 +2435,17 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
     install_poe_appimages
   fi
   if is_software_selected gaming || is_software_selected battlenet || is_software_selected mount-disks; then
+    mkdir -p "${HOME}/.local/bin"
     if [[ -f "${FILES_DIR}/bin/set-games-drive" ]]; then
-      mkdir -p "${HOME}/.local/bin"
       cp -a "${FILES_DIR}/bin/set-games-drive" "${HOME}/.local/bin/set-games-drive"
       chmod +x "${HOME}/.local/bin/set-games-drive"
+    fi
+  fi
+  if is_software_selected gaming; then
+    if [[ -f "${FILES_DIR}/bin/heroic-categorize" ]]; then
+      mkdir -p "${HOME}/.local/bin"
+      cp -a "${FILES_DIR}/bin/heroic-categorize" "${HOME}/.local/bin/heroic-categorize"
+      chmod +x "${HOME}/.local/bin/heroic-categorize"
     fi
   fi
   if is_software_selected battlenet; then
@@ -2473,6 +2480,9 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
   print_selected_software_summary
   if is_software_selected mount-disks; then
     echo " - Para montar particiones internas más adelante: ~/.local/bin/mount-disks"
+  fi
+  if is_software_selected gaming; then
+    echo " - Para categorizar tu biblioteca de Heroic y generar catálogo HTML: ~/.local/bin/heroic-categorize --apply"
   fi
   if is_software_selected battlenet; then
     echo " - Para abrir/completar Battle.net: menú de aplicaciones o comando 'battlenet'"

@@ -32,6 +32,7 @@ Al ejecutar `./install.sh`, el instalador:
   * **AppImages (descarga automática de última release de GitHub):** **Awakened PoE Trade** y **Exiled Exchange 2** (integrados con Shelly si está presente, o en `~/.local/bin` + `.desktop`).
   * **Battle.net (`umu-launcher` + Proton):** descarga automática de `Battle.net-Setup.exe` en prefijo aislado `~/.wine-battlenet` usando `proton-cachyos-slr` en CachyOS *(o `GE-Proton` automático en Arch)*, creando el lanzador `~/.local/bin/battlenet` y el acceso directo en el menú de aplicaciones.
   * **Unidad de juegos (`set-games-drive`):** ejecuta `~/.local/bin/set-games-drive /mnt/juegos` *(o acéptalo al montar una partición Linux en `mount-disks`)* para configurar automáticamente **Steam** (`SteamLibrary`), **Battle.net** (`G:\`), **Lutris** y **Heroic** en esa unidad.
+  * **Categorizador de Heroic (`heroic-categorize`):** analiza tu biblioteca local de Heroic (Epic, GOG y Amazon) contra Steam/SteamSpy con caché persistente, genera un catálogo HTML interactivo en `~/.local/share/heroic-catalog.html` y crea categorías de géneros + valoración (`⭐ 90%+`, `⭐ 80-89%`, etc.) en Heroic con `--apply` *(con backup automático de `config.json`)*.
 
 ### Escritorio y tema visual (modos Completo / Solo tema KDE)
 * **Barra superior fija (sin saltos) de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
