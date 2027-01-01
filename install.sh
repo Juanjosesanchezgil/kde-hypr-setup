@@ -31,7 +31,7 @@ Uso: ./install.sh [opciones]
 
 Modos de instalación (si no se indica ninguno, se pregunta interactivamente):
   --full                 Instalar software + tema/configuración KDE Ronin Noir
-  --software-only        Instalar solo software (apps, QEMU/libvirt+UFW, Flatpak, AppImages, JCI Drawing)
+  --software-only        Instalar solo software (apps, QEMU/libvirt+UFW, Flatpak, AppImages, Battle.net, JCI Drawing)
   --theme-only           Instalar solo tema y configuración KDE (sin apps extra)
 
 Inspección y selección de software:
@@ -169,6 +169,7 @@ SOFTWARE_IDS=(
   gaming
   pob
   poe-trade
+  battlenet
   jci-drawing
   mount-disks
 )
@@ -182,6 +183,7 @@ declare -A SOFTWARE_LABELS=(
   [gaming]="Gaming"
   [pob]="Path of Building (Flatpak)"
   [poe-trade]="AppImages PoE Trade"
+  [battlenet]="Battle.net (umu + Proton)"
   [jci-drawing]="JCI Drawing (Wine)"
   [mount-disks]="Asistente de discos"
 )
@@ -254,6 +256,13 @@ software_detail_for() {
       ;;
     poe-trade)
       echo "fuse2 + Awakened PoE Trade y Exiled Exchange 2 (últimas releases AppImage de GitHub)"
+      ;;
+    battlenet)
+      if [[ "$IS_CACHYOS" == "true" ]]; then
+        echo "umu-launcher, proton-cachyos-slr + Battle.net en ~/.wine-battlenet (lanzador 'battlenet' + menú)"
+      else
+        echo "umu-launcher + GE-Proton automático + Battle.net en ~/.wine-battlenet (lanzador 'battlenet' + menú)"
+      fi
       ;;
     jci-drawing)
       echo "wine, winetricks, 7zip, cabextract + JCI Drawing oficial en ~/.wine-jcid (vcrun2022, corefonts)"
@@ -873,6 +882,17 @@ install_user_software() {
   if is_software_selected poe-trade; then
     app_pkgs+=(fuse2 curl python)
   fi
+  if is_software_selected battlenet; then
+    app_pkgs+=(curl python)
+    if [[ "$IS_CACHYOS" == "true" ]]; then
+      app_pkgs+=(umu-launcher proton-cachyos-slr)
+    elif pacman -Sl multilib >/dev/null 2>&1; then
+      app_pkgs+=(umu-launcher)
+    else
+      echo "Aviso: el repositorio [multilib] no está activado en /etc/pacman.conf."
+      echo "       Actívalo para instalar 'umu-launcher' y ejecutar Battle.net en esta distro Arch."
+    fi
+  fi
   if is_software_selected virt; then
     app_pkgs+=(virt-manager qemu-desktop libvirt edk2-ovmf)
     if [[ "$IS_CACHYOS" == "false" ]]; then
@@ -1277,6 +1297,157 @@ EOF
     update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
   fi
   echo "    -> JCI Drawing listo (comando: jci-drawing / menú de aplicaciones)."
+}
+
+install_battlenet() {
+  if [[ "$SKIP_PACKAGES" == "true" ]]; then
+    return 0
+  fi
+
+  local missing_tools=()
+  local tool
+  for tool in umu-run curl; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      missing_tools+=("$tool")
+    fi
+  done
+  if (( ${#missing_tools[@]} > 0 )); then
+    echo "Aviso: faltan herramientas para configurar Battle.net (${missing_tools[*]})."
+    return 0
+  fi
+
+  local wine_prefix="${HOME}/.wine-battlenet"
+  local launcher_exe="${wine_prefix}/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+  local setup_exe="${wine_prefix}/Battle.net-Setup.exe"
+  local setup_url="https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe"
+  local icon_dir="${HOME}/.local/share/icons/hicolor/256x256/apps"
+  local icon_path="${icon_dir}/battlenet.png"
+  local launcher_path="${HOME}/.local/bin/battlenet"
+  local desktop_path="${HOME}/.local/share/applications/battlenet.desktop"
+
+  echo "==> [Gaming] Preparando Battle.net (umu-launcher + Proton)..."
+  mkdir -p "${wine_prefix}" "${HOME}/.local/bin" "${HOME}/.local/share/applications" "${icon_dir}"
+
+  if [[ -f "$launcher_exe" ]]; then
+    echo "    -> Battle.net ya está instalado en ${wine_prefix}; se omite descarga del instalador."
+  elif [[ -f "$setup_exe" ]]; then
+    echo "    -> Battle.net-Setup.exe ya está descargado en ${wine_prefix}."
+  else
+    local tmp_dir tmp_setup
+    tmp_dir="$(mktemp -d)"
+    register_cleanup_path "$tmp_dir"
+    tmp_setup="${tmp_dir}/Battle.net-Setup.exe"
+
+    echo "    -> Descargando instalador oficial Battle.net-Setup.exe..."
+    if curl -fsSL -L "$setup_url" -o "$tmp_setup" && [[ -s "$tmp_setup" ]]; then
+      mv -f "$tmp_setup" "$setup_exe"
+      rm -rf "$tmp_dir"
+    else
+      echo "    Aviso: falló la descarga de Battle.net-Setup.exe (se reintentará al abrir 'battlenet')."
+      rm -rf "$tmp_dir"
+    fi
+  fi
+
+  # Extraer icono PNG oficial embebido en el ejecutable de Battle.net (si existe)
+  local icon_src=""
+  if [[ -f "$launcher_exe" ]]; then
+    icon_src="$launcher_exe"
+  elif [[ -f "$setup_exe" ]]; then
+    icon_src="$setup_exe"
+  fi
+  if [[ -n "$icon_src" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 - "$icon_src" "$icon_path" << 'PYEOF'
+import struct, sys
+
+exe_path, png_path = sys.argv[1], sys.argv[2]
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+IEND_END = b"IEND\xaeB`\x82"
+try:
+    data = open(exe_path, "rb").read()
+    pos = 0
+    best = None
+    while True:
+        idx = data.find(PNG_SIG, pos)
+        if idx == -1:
+            break
+        end = data.find(IEND_END, idx)
+        if end == -1:
+            break
+        blob = data[idx : end + len(IEND_END)]
+        if len(blob) >= 24 and blob[12:16] == b"IHDR":
+            w, h = struct.unpack(">II", blob[16:24])
+            if w == h and 32 <= w <= 512:
+                if best is None or w > best[0]:
+                    best = (w, blob)
+        pos = end + len(IEND_END)
+    if best:
+        with open(png_path, "wb") as out:
+            out.write(best[1])
+except Exception:
+    pass
+PYEOF
+  fi
+
+  cat <<'EOF' > "$launcher_path"
+#!/usr/bin/env bash
+set -euo pipefail
+
+export WINEPREFIX="${HOME}/.wine-battlenet"
+export STORE="battlenet"
+export GAMEID="umu-battlenet"
+export PROTON_ENABLE_WAYLAND="${PROTON_ENABLE_WAYLAND:-0}"
+
+if [[ -z "${PROTONPATH:-}" ]]; then
+  if [[ -d /usr/share/steam/compatibilitytools.d/proton-cachyos-slr ]]; then
+    export PROTONPATH="/usr/share/steam/compatibilitytools.d/proton-cachyos-slr"
+  else
+    export PROTONPATH="GE-Proton"
+  fi
+fi
+
+LAUNCHER_EXE="${WINEPREFIX}/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"
+SETUP_EXE="${WINEPREFIX}/Battle.net-Setup.exe"
+SETUP_URL="https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe"
+
+mkdir -p "${WINEPREFIX}"
+
+if [[ -f "${LAUNCHER_EXE}" ]]; then
+  exec umu-run "${LAUNCHER_EXE}" "$@"
+fi
+
+if [[ ! -f "${SETUP_EXE}" ]]; then
+  echo "==> Descargando Battle.net-Setup.exe..."
+  tmp_setup="${SETUP_EXE}.part"
+  curl -fsSL -L "${SETUP_URL}" -o "${tmp_setup}"
+  mv -f "${tmp_setup}" "${SETUP_EXE}"
+fi
+
+exec umu-run "${SETUP_EXE}" "$@"
+EOF
+  chmod +x "$launcher_path"
+
+  local desktop_icon="applications-games"
+  if [[ -f "$icon_path" ]]; then
+    desktop_icon="$icon_path"
+  fi
+
+  cat <<EOF > "$desktop_path"
+[Desktop Entry]
+Name=Battle.net
+Comment=Blizzard Battle.net (umu-launcher + Proton)
+Exec=${launcher_path}
+Icon=${desktop_icon}
+Terminal=false
+Type=Application
+Categories=Game;
+StartupNotify=true
+StartupWMClass=battle.net.exe
+EOF
+
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
+  fi
+  echo "    -> Battle.net listo (ábrelo desde el menú o con 'battlenet' para completar el asistente inicial)."
 }
 
 cleanup_duplicate_packages() {
@@ -2230,6 +2401,9 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
   if is_software_selected poe-trade; then
     install_poe_appimages
   fi
+  if is_software_selected battlenet; then
+    install_battlenet
+  fi
   if is_software_selected jci-drawing; then
     install_jci_drawing
   fi
@@ -2259,6 +2433,9 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
   print_selected_software_summary
   if is_software_selected mount-disks; then
     echo " - Para montar particiones internas más adelante: ~/.local/bin/mount-disks"
+  fi
+  if is_software_selected battlenet; then
+    echo " - Para abrir/completar Battle.net: menú de aplicaciones o comando 'battlenet'"
   fi
   if is_software_selected jci-drawing; then
     echo " - Para abrir JCI Drawing: menú de aplicaciones o comando 'jci-drawing'"
