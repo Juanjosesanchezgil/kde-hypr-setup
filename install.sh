@@ -2167,7 +2167,7 @@ topBar.addWidget("org.noctalia.hypraudio");
 addGap(15);
 var tray = topBar.addWidget("org.kde.plasma.systemtray");
 tray.currentConfigGroup = ["General"];
-tray.writeConfig("hiddenItems", "org.kde.plasma.clipboard,org.kde.plasma.keyboardindicator,org.kde.plasma.devicenotifier");
+tray.writeConfig("hiddenItems", "org.kde.plasma.clipboard,org.kde.plasma.keyboardindicator,org.kde.plasma.devicenotifier,org.kde.plasma.mediacontroller");
 tray.writeConfig("shownItems", "org.noctalia.hyprcapslock");
 addGap(15);
 topBar.addWidget("org.noctalia.shortcuts");

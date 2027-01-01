@@ -37,7 +37,7 @@ Al ejecutar `./install.sh`, el instalador:
 * **Barra superior fija (sin saltos) de píldoras nativas Ronin Noir** (obsidiana `#16161b`, `JetBrainsMono Nerd Font Bold`, sin Panel Colorizer):
   * **Izquierda:** Workspaces `1 2 3 4` + Monitor Temperatura (`°C`) · CPU · RAM + **Música MPRIS auto-ocultable** *(solo aparece cuando hay reproducción activa, con controles en la píldora y popup con carátula)*
   * **Centro:** Tiempo en tu ubicación *(popup con previsión de 5 días)* + Fecha y hora con calendario popup
-  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema *(con indicador de **Bloq Mayús** siempre visible junto a `cachy-update` y portapapeles/dispositivos en ocultos)* + **leyenda interactiva de atajos (`⌨`)**
+  * **Derecha:** **Batería + Perfil de energía** *(solo se añade si el equipo tiene batería)* + Audio y Micrófono interactivos + Bandeja del sistema *(con indicador de **Bloq Mayús** siempre visible junto a `cachy-update`, y portapapeles/dispositivos/control multimedia duplicado en ocultos)* + **leyenda interactiva de atajos (`⌨`)**
 * **Efectos KWin estilo Hyprland:**
   * **`KDE Rounded Corners`** (`kwin-effect-rounded-corners`): esquinas redondeadas de 10 px y **borde activo carmesí (`#d9384e`, sin animación pesada)** incluso en ventanas en mosaico *(con recompilación automática desde AUR si cambia el ABI de KWin)*.
   * **`Better Blur DX`** (`kwin-effects-better-blur-dx`): desenfoque limpio con esquinas de 10 px forzado solo en Kitty, Dolphin y Konsole *(con fallback automático al blur nativo si falla el ABI)*.
