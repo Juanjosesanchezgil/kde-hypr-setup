@@ -2,13 +2,22 @@
 set -euo pipefail
 
 HEROIC_BIN="$(command -v heroic || true)"
+if [[ -z "$HEROIC_BIN" && -x /opt/Heroic/heroic ]]; then
+  HEROIC_BIN="/opt/Heroic/heroic"
+fi
 if [[ -z "$HEROIC_BIN" ]]; then
-  echo "Error: no se encontró 'heroic' en PATH." >&2
+  echo "Error: no se encontró 'heroic' en PATH ni en /opt/Heroic/heroic." >&2
   exit 1
 fi
 
+is_heroic_running() {
+  pgrep -x heroic >/dev/null 2>&1 \
+    || pgrep -x Heroic >/dev/null 2>&1 \
+    || pgrep -f '/heroic-games-launcher/app\.asar' >/dev/null 2>&1
+}
+
 # Si Heroic ya está en ejecución (ej. en bandeja), solo traer la ventana al frente
-if pgrep -x heroic >/dev/null 2>&1 || pgrep -x Heroic >/dev/null 2>&1; then
+if is_heroic_running; then
   exec "$HEROIC_BIN" "$@"
 fi
 
@@ -29,7 +38,7 @@ set -e
 if [[ -x "$CATEGORIZER" ]]; then
   (
     sleep 2
-    while pgrep -x heroic >/dev/null 2>&1 || pgrep -x Heroic >/dev/null 2>&1; do
+    while is_heroic_running; do
       sleep 5
     done
     sleep 1

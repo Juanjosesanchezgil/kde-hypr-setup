@@ -298,6 +298,12 @@ def is_heroic_running() -> bool:
     for name in ("heroic", "Heroic"):
         if subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             return True
+    if subprocess.run(
+        ["pgrep", "-f", r"/heroic-games-launcher/app\.asar"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        return True
     return False
 
 

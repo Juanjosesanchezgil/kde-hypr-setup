@@ -2450,9 +2450,17 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
     if [[ -f "${FILES_DIR}/bin/heroic-launch" ]]; then
       cp -a "${FILES_DIR}/bin/heroic-launch" "${HOME}/.local/bin/heroic-launch"
       chmod +x "${HOME}/.local/bin/heroic-launch"
-      if [[ -f /usr/share/applications/com.heroicgameslauncher.hgl.desktop ]]; then
-        sed "s|^Exec=heroic|Exec=${HOME}/.local/bin/heroic-launch|" \
-          /usr/share/applications/com.heroicgameslauncher.hgl.desktop > "${HOME}/.local/share/applications/com.heroicgameslauncher.hgl.desktop"
+      heroic_desktop=""
+      heroic_desktop_name=""
+      for heroic_desktop_name in com.heroicgameslauncher.hgl.desktop heroic.desktop; do
+        if [[ -f "/usr/share/applications/${heroic_desktop_name}" ]]; then
+          heroic_desktop="/usr/share/applications/${heroic_desktop_name}"
+          break
+        fi
+      done
+      if [[ -n "$heroic_desktop" ]]; then
+        sed -E "s#^Exec=[^[:space:]]*heroic([[:space:]]|\$)#Exec=${HOME}/.local/bin/heroic-launch\1#" \
+          "$heroic_desktop" > "${HOME}/.local/share/applications/${heroic_desktop_name}"
         if command -v update-desktop-database >/dev/null 2>&1; then
           update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
         fi
