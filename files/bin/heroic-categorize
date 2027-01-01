@@ -505,9 +505,9 @@ def main() -> int:
     )
     parser.add_argument("--apply", action="store_true", help="Escribir las categorías en Heroic config.json (crea backup).")
     parser.add_argument("--clean", action="store_true", help="Reemplazar categorías existentes en lugar de fusionar.")
-    parser.add_argument("--source", choices=("steam", "community", "both"), default="steam",
-                        help="Categorías para Heroic: steam (géneros limpios, por defecto), community (tags) o both.")
-    parser.add_argument("--top-tags", type=int, default=4, help="Número de tags comunitarios por juego (si source=community/both).")
+    parser.add_argument("--source", choices=("steam", "community", "both"), default="both",
+                        help="Categorías para Heroic: both (géneros + tags comunitarios, por defecto), steam o community.")
+    parser.add_argument("--top-tags", type=int, default=3, help="Número de tags comunitarios por juego (si source=community/both; por defecto 3).")
     parser.add_argument("--no-reviews", action="store_true", help="No crear categorías de franja de valoración (⭐ 90%%+, etc.).")
     parser.add_argument("--only-new", action="store_true", help="No hacer nada si no hay juegos nuevos respecto a la última ejecución.")
     parser.add_argument("--max-uncached", type=int, default=0,
