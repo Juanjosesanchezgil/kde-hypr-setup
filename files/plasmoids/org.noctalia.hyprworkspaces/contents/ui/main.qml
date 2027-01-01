@@ -76,14 +76,13 @@ PlasmoidItem {
     Component.onCompleted: refreshOccupied()
 
     function switchToDesktop(oneBasedIndex) {
-        var msg = new DBus.dbusMessage({
+        DBus.SessionBus.asyncCall({
             service: "org.kde.KWin",
             path: "/KWin",
             iface: "org.kde.KWin",
             member: "setCurrentDesktop",
             arguments: [new DBus.int32(oneBasedIndex)]
         });
-        DBus.SessionBus.asyncCall(msg);
     }
 
     fullRepresentation: Item {
