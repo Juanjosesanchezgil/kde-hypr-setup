@@ -13,7 +13,7 @@ jobs:
 
       - name: Check Bash syntax
         run: |
-          bash -n install.sh files/bin/toggle-tiling files/bin/kde-checkpoint
+          bash -n install.sh files/bin/toggle-tiling files/bin/kde-checkpoint files/bin/heroic-launch
 
       - name: Check Python syntax
         run: |
@@ -21,7 +21,7 @@ jobs:
 
       - name: Run ShellCheck
         run: |
-          shellcheck -S warning install.sh files/bin/toggle-tiling files/bin/kde-checkpoint
+          shellcheck -S warning install.sh files/bin/toggle-tiling files/bin/kde-checkpoint files/bin/heroic-launch
 
       - name: Validate Plasma metadata JSON files
         run: |

@@ -1554,8 +1554,8 @@ install_kde_theme_and_config() {
     "${HOME}/.config/fish/conf.d" \
     "${HOME}/.config/kitty"
 
-  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${FILES_DIR}/bin/set-games-drive" "${FILES_DIR}/bin/heroic-categorize" "${HOME}/.local/bin/"
-  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks" "${HOME}/.local/bin/set-games-drive" "${HOME}/.local/bin/heroic-categorize"
+  cp -a "${FILES_DIR}/bin/kde-checkpoint" "${FILES_DIR}/bin/toggle-tiling" "${FILES_DIR}/bin/mount-disks" "${FILES_DIR}/bin/set-games-drive" "${FILES_DIR}/bin/heroic-categorize" "${FILES_DIR}/bin/heroic-launch" "${HOME}/.local/bin/"
+  chmod +x "${HOME}/.local/bin/kde-checkpoint" "${HOME}/.local/bin/toggle-tiling" "${HOME}/.local/bin/mount-disks" "${HOME}/.local/bin/set-games-drive" "${HOME}/.local/bin/heroic-categorize" "${HOME}/.local/bin/heroic-launch"
 
   sed "s|@HOME@|${HOME}|g" "${FILES_DIR}/applications/toggle-tiling.desktop" > "${HOME}/.local/share/applications/toggle-tiling.desktop"
 
@@ -2442,10 +2442,21 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
     fi
   fi
   if is_software_selected gaming; then
+    mkdir -p "${HOME}/.local/bin" "${HOME}/.local/share/applications"
     if [[ -f "${FILES_DIR}/bin/heroic-categorize" ]]; then
-      mkdir -p "${HOME}/.local/bin"
       cp -a "${FILES_DIR}/bin/heroic-categorize" "${HOME}/.local/bin/heroic-categorize"
       chmod +x "${HOME}/.local/bin/heroic-categorize"
+    fi
+    if [[ -f "${FILES_DIR}/bin/heroic-launch" ]]; then
+      cp -a "${FILES_DIR}/bin/heroic-launch" "${HOME}/.local/bin/heroic-launch"
+      chmod +x "${HOME}/.local/bin/heroic-launch"
+      if [[ -f /usr/share/applications/com.heroicgameslauncher.hgl.desktop ]]; then
+        sed "s|^Exec=heroic|Exec=${HOME}/.local/bin/heroic-launch|" \
+          /usr/share/applications/com.heroicgameslauncher.hgl.desktop > "${HOME}/.local/share/applications/com.heroicgameslauncher.hgl.desktop"
+        if command -v update-desktop-database >/dev/null 2>&1; then
+          update-desktop-database "${HOME}/.local/share/applications" >/dev/null 2>&1 || true
+        fi
+      fi
     fi
   fi
   if is_software_selected battlenet; then

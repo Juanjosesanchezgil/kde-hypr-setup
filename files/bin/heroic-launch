@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HEROIC_BIN="$(command -v heroic || true)"
+if [[ -z "$HEROIC_BIN" ]]; then
+  echo "Error: no se encontró 'heroic' en PATH." >&2
+  exit 1
+fi
+
+# Si Heroic ya está en ejecución (ej. en bandeja), solo traer la ventana al frente
+if pgrep -x heroic >/dev/null 2>&1 || pgrep -x Heroic >/dev/null 2>&1; then
+  exec "$HEROIC_BIN" "$@"
+fi
+
+CATEGORIZER="${HOME}/.local/bin/heroic-categorize"
+
+# 1. Pre-lanzamiento rápido: si hay pocos juegos nuevos ya en caché local (<= 10 sin consultar), aplicarlos antes de abrir
+if [[ -x "$CATEGORIZER" ]]; then
+  "$CATEGORIZER" --apply --only-new --max-uncached 10 >/dev/null 2>&1 || true
+fi
+
+# 2. Lanzar Heroic normalmente y esperar a que cierre
+set +e
+"$HEROIC_BIN" "$@"
+status=$?
+set -e
+
+# 3. Al cerrar Heroic (ya con Epic/GOG/Amazon sincronizados), categorizar juegos nuevos en segundo plano
+if [[ -x "$CATEGORIZER" ]]; then
+  (
+    sleep 2
+    while pgrep -x heroic >/dev/null 2>&1 || pgrep -x Heroic >/dev/null 2>&1; do
+      sleep 5
+    done
+    sleep 1
+    "$CATEGORIZER" --apply --only-new --notify >/dev/null 2>&1 || true
+  ) </dev/null >/dev/null 2>&1 &
+fi
+
+exit "$status"
