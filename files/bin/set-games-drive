@@ -29,9 +29,15 @@ def detect_fstype(target: Path) -> str:
     return ""
 
 
-def process_running(pattern: str) -> bool:
-    res = subprocess.run(["pgrep", "-fi", pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return res.returncode == 0
+def process_running(pattern: str, exact_names: tuple[str, ...] = ()) -> bool:
+    for name in exact_names:
+        res = subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode == 0:
+            return True
+    if pattern:
+        res = subprocess.run(["pgrep", "-fi", pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return res.returncode == 0
+    return False
 
 
 def deterministic_content_id(path_str: str) -> str:
@@ -84,7 +90,7 @@ def configure_steam(games_root: Path) -> None:
         print(f"    [Steam] Biblioteca preparada en {steam_lib} (inicia Steam una vez para registrarla).")
         return
 
-    if process_running(r"/steam(\s|$)|steamwebhelper"):
+    if process_running("", exact_names=("steam", "steamwebhelper")):
         print("    [Steam] Aviso: Steam está abierto; ciérralo y reejecuta 'set-games-drive' para evitar que sobrescriba libraryfolders.vdf.")
         return
 
@@ -205,12 +211,11 @@ def configure_lutris(games_root: Path) -> None:
         replaced = False
         found_system = False
         for line in lines:
-            stripped = line.strip()
-            if re.match(r"^[A-Za-z0-9_-]+:\s*$", stripped):
+            if re.match(r"^[A-Za-z0-9_-]+:\s*$", line):
                 if in_system and not replaced:
                     out.append(f"  game_path: {lutris_games}")
                     replaced = True
-                in_system = (stripped == "system:")
+                in_system = (line.strip() == "system:")
                 if in_system:
                     found_system = True
                 out.append(line)

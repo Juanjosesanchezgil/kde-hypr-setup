@@ -271,7 +271,7 @@ software_detail_for() {
       if [[ "$IS_CACHYOS" == "true" ]]; then
         echo "asistente interactivo ~/.local/bin/mount-disks + ~/.local/bin/set-games-drive (fstab por UUID, ocultación en Dolphin y biblioteca de juegos)"
       else
-        echo "asistente interactivo ~/.local/bin/mount-disks + partitionmanager"
+        echo "asistente interactivo ~/.local/bin/mount-disks + ~/.local/bin/set-games-drive + partitionmanager"
       fi
       ;;
   esac
@@ -403,7 +403,10 @@ select_software_interactive() {
 
     local normalized="${reply//,/ }"
     local tokens=()
-    read -r -a tokens <<< "$normalized"
+    read -r -a tokens <<< "$normalized" || true
+    if (( ${#tokens[@]} == 0 )); then
+      continue
+    fi
     local first="${tokens[0],,}"
 
     case "$first" in
@@ -510,7 +513,7 @@ select_install_mode() {
       while [[ -z "$MODE" ]]; do
         echo "¿Qué deseas instalar?"
         echo "  1) Completo (Software + Tema KDE Ronin Noir / Hyprland) [por defecto]"
-        echo "  2) Solo software (apps, QEMU/libvirt + UFW, Flatpak, AppImages y JCI Drawing; sin tocar KDE)"
+        echo "  2) Solo software (apps, QEMU/libvirt + UFW, Flatpak, AppImages, Battle.net y JCI Drawing; sin tocar KDE)"
         if [[ "$SELECT_SOFTWARE" == "false" ]]; then
           echo "  3) Solo tema KDE (apariencia Ronin Noir, barra, Krohnkite, Kitty/Fish/Starship y atajos)"
         fi
@@ -518,9 +521,17 @@ select_install_mode() {
         echo ""
         local choice=""
         if [[ "$SELECT_SOFTWARE" == "true" ]]; then
-          read -r -p "Elige una opción [1/2/4]: " choice
+          if ! read -r -p "Elige una opción [1/2/4]: " choice; then
+            echo ""
+            echo "Instalación cancelada."
+            exit 0
+          fi
         else
-          read -r -p "Elige una opción [1/2/3/4]: " choice
+          if ! read -r -p "Elige una opción [1/2/3/4]: " choice; then
+            echo ""
+            echo "Instalación cancelada."
+            exit 0
+          fi
         fi
         case "${choice:-1}" in
           1) MODE="full" ;;
@@ -575,7 +586,11 @@ select_install_mode() {
       select_software_interactive
     elif [[ -z "$SOFTWARE_CSV" && -t 0 && "$SKIP_PACKAGES" == "false" ]]; then
       local sw_mode=""
-      read -r -p "¿Instalar todo el software por defecto [S] o elegir qué instalar [e]? [S/e]: " sw_mode
+      if ! read -r -p "¿Instalar todo el software por defecto [S] o elegir qué instalar [e]? [S/e]: " sw_mode; then
+        echo ""
+        echo "Instalación cancelada."
+        exit 0
+      fi
       case "${sw_mode,,}" in
         e|elegir|s-*|sel|select|seleccionar)
           select_software_interactive
@@ -1491,7 +1506,7 @@ cleanup_duplicate_packages() {
       echo ""
       echo "Se han detectado paquetes duplicados/reemplazados: ${found[*]}"
       local ans=""
-      read -r -p "¿Quieres desinstalarlos ahora? [s/N]: " ans
+      read -r -p "¿Quieres desinstalarlos ahora? [s/N]: " ans || ans="n"
       case "${ans,,}" in
         s|si|sí|y|yes) do_clean="yes" ;;
         *) do_clean="no" ;;
@@ -2363,12 +2378,12 @@ configure_git_identity() {
   echo ""
   echo "==> [Git] No tienes configurado user.name/user.email global en Git."
   local ans=""
-  read -r -p "¿Quieres configurarlo ahora? [s/N]: " ans
+  read -r -p "¿Quieres configurarlo ahora? [s/N]: " ans || ans="n"
   case "${ans,,}" in
     s|si|sí|y|yes)
       local new_name="" new_email=""
-      read -r -p "    Nombre para Git (user.name): " new_name
-      read -r -p "    Email para Git (user.email): " new_email
+      read -r -p "    Nombre para Git (user.name): " new_name || new_name=""
+      read -r -p "    Email para Git (user.email): " new_email || new_email=""
       if [[ -n "$new_name" ]]; then
         git config --global user.name "$new_name"
       fi
@@ -2418,6 +2433,13 @@ if [[ "$INSTALL_SOFTWARE" == "true" ]] && has_any_software_selected; then
   fi
   if is_software_selected poe-trade; then
     install_poe_appimages
+  fi
+  if is_software_selected gaming || is_software_selected battlenet || is_software_selected mount-disks; then
+    if [[ -f "${FILES_DIR}/bin/set-games-drive" ]]; then
+      mkdir -p "${HOME}/.local/bin"
+      cp -a "${FILES_DIR}/bin/set-games-drive" "${HOME}/.local/bin/set-games-drive"
+      chmod +x "${HOME}/.local/bin/set-games-drive"
+    fi
   fi
   if is_software_selected battlenet; then
     install_battlenet
