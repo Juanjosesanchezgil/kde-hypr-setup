@@ -1259,6 +1259,20 @@ function getDesktopForOutput(workspace, output) {
     }
     return workspace.currentDesktop;
 }
+function isPlaceholderOutput(output) {
+    if (!output || !output.name)
+        return true;
+    return /^Placeholder-/i.test(output.name);
+}
+function isTrackableScreenClient(client) {
+    return (!!client &&
+        !client.deleted &&
+        client.pid >= 0 &&
+        !client.popupWindow &&
+        !client.specialWindow &&
+        !!client.normalWindow &&
+        client.resourceClass !== "plasmashell");
+}
 class KWinDriver {
     get backend() {
         return KWinDriver.backendName;
@@ -1294,9 +1308,22 @@ class KWinDriver {
     get screens() {
         const screens = [];
         this.workspace.screens.forEach((screen) => {
+            if (isPlaceholderOutput(screen))
+                return;
             screens.push(new KWinSurface(screen, this.workspace.currentActivity, getDesktopForOutput(this.workspace, screen), this.workspace));
         });
         return screens;
+    }
+    getRealScreens() {
+        if (!this.workspace || !this.workspace.screens)
+            return [];
+        const out = [];
+        for (let i = 0; i < this.workspace.screens.length; i++) {
+            const s = this.workspace.screens[i];
+            if (!isPlaceholderOutput(s))
+                out.push(s);
+        }
+        return out;
     }
     get cursorPosition() {
         const workspacePos = this.workspace.cursorPos;
@@ -1312,8 +1339,18 @@ class KWinDriver {
         this.windowMap = new WrapperMap((client) => KWinWindow.generateID(client), (client) => new WindowClass(new KWinWindow(client, this.workspace)));
         this.entered = false;
         this._connections = [];
+        this._preferredScreen = new Map();
+        this._trackedScreenClients = new Set();
+        this._knownRealScreens = new Set();
+        this._preferredOutputDesktop = new Map();
+        this._pendingRestoreOutputs = new Set();
+        this._pendingReconnectedOutputs = new Set();
+        this._lastScreensChangedAt = 0;
+        this._restoreGeneration = 0;
+        this._restoringScreens = false;
     }
     drop() {
+        this._restoreGeneration++;
         const conns = this._connections || [];
         this._connections = [];
         for (let i = 0; i < conns.length; i++) {
@@ -1322,16 +1359,246 @@ class KWinDriver {
             }
             catch (e) { }
         }
+        this._preferredScreen.clear();
+        this._trackedScreenClients.clear();
+        this._knownRealScreens.clear();
+        this._preferredOutputDesktop.clear();
+        this._pendingRestoreOutputs.clear();
+        this._pendingReconnectedOutputs.clear();
         this.workspace = undefined;
     }
     main() {
         CONFIG = KWINCONFIG = new KWinConfig();
         LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.printConfig, undefined, `Config: ${CONFIG}`);
+        const initialScreens = this.getRealScreens();
+        for (let i = 0; i < initialScreens.length; i++) {
+            this._knownRealScreens.add(initialScreens[i].name);
+        }
+        this.recordOutputDesktops();
         this.bindEvents();
         this.bindShortcut();
         const clients = this.workspace.stackingOrder;
         for (let i = 0; i < clients.length; i++) {
+            this.trackWindowScreen(clients[i]);
             this.addWindow(clients[i]);
+        }
+    }
+    recordOutputDesktops() {
+        const realScreens = this.getRealScreens();
+        for (let i = 0; i < realScreens.length; i++) {
+            const s = realScreens[i];
+            const d = getDesktopForOutput(this.workspace, s);
+            if (d && d.id)
+                this._preferredOutputDesktop.set(s.name, d.id);
+        }
+    }
+    isRealScreenConnected(outputName) {
+        if (!outputName)
+            return false;
+        const realScreens = this.getRealScreens();
+        for (let i = 0; i < realScreens.length; i++) {
+            if (realScreens[i].name === outputName)
+                return true;
+        }
+        return false;
+    }
+    recordWindowPlacement(client, force) {
+        if (!isTrackableScreenClient(client))
+            return;
+        if (!client.output || isPlaceholderOutput(client.output))
+            return;
+        const id = KWinWindow.generateID(client);
+        const currentOutputName = client.output.name;
+        const prev = this._preferredScreen.get(id);
+        const desktopIds = [];
+        if (client.desktops) {
+            for (let i = 0; i < client.desktops.length; i++) {
+                if (client.desktops[i] && client.desktops[i].id)
+                    desktopIds.push(client.desktops[i].id);
+            }
+        }
+        const onAllDesktops = !!client.onAllDesktops;
+        if (!prev || force) {
+            this._preferredScreen.set(id, {
+                outputName: currentOutputName,
+                desktopIds: desktopIds,
+                onAllDesktops: onAllDesktops,
+            });
+            return;
+        }
+        if (prev.outputName === currentOutputName) {
+            prev.desktopIds = desktopIds;
+            prev.onAllDesktops = onAllDesktops;
+            return;
+        }
+        if (this._restoringScreens)
+            return;
+        if (Date.now() - this._lastScreensChangedAt < 2500)
+            return;
+        if (this.isRealScreenConnected(prev.outputName)) {
+            this._preferredScreen.set(id, {
+                outputName: currentOutputName,
+                desktopIds: desktopIds,
+                onAllDesktops: onAllDesktops,
+            });
+        }
+    }
+    trackWindowScreen(client) {
+        if (!isTrackableScreenClient(client))
+            return;
+        const id = KWinWindow.generateID(client);
+        if (this._trackedScreenClients.has(id))
+            return;
+        this._trackedScreenClients.add(id);
+        this.recordWindowPlacement(client, true);
+        this.connect(client.outputChanged, () => {
+            if (this._restoringScreens)
+                return;
+            KWinSetTimeout(() => {
+                if (typeof this.workspace === "undefined")
+                    return;
+                this.enter(() => this.recordWindowPlacement(client, false));
+            }, 300);
+        });
+        this.connect(client.desktopsChanged, () => {
+            if (this._restoringScreens)
+                return;
+            KWinSetTimeout(() => {
+                if (typeof this.workspace === "undefined")
+                    return;
+                this.enter(() => {
+                    if (!isTrackableScreenClient(client) || !client.output || isPlaceholderOutput(client.output))
+                        return;
+                    if (Date.now() - this._lastScreensChangedAt < 2500)
+                        return;
+                    const prev = this._preferredScreen.get(id);
+                    if (prev && prev.outputName === client.output.name)
+                        this.recordWindowPlacement(client, false);
+                });
+            }, 300);
+        });
+    }
+    onScreensChanged() {
+        this._lastScreensChangedAt = Date.now();
+        const realScreens = this.getRealScreens();
+        const currentRealNames = new Set();
+        for (let i = 0; i < realScreens.length; i++) {
+            const name = realScreens[i].name;
+            currentRealNames.add(name);
+            if (!this._knownRealScreens.has(name))
+                this._pendingReconnectedOutputs.add(name);
+        }
+        this._knownRealScreens = currentRealNames;
+        if (realScreens.length === 0)
+            return;
+        for (let i = 0; i < realScreens.length; i++) {
+            this._pendingRestoreOutputs.add(realScreens[i].name);
+        }
+        const gen = ++this._restoreGeneration;
+        KWinSetTimeout(() => {
+            if (typeof this.workspace === "undefined" || gen !== this._restoreGeneration)
+                return;
+            this.enter(() => this.restoreWindowsForOutputs(false));
+        }, 700);
+        KWinSetTimeout(() => {
+            if (typeof this.workspace === "undefined" || gen !== this._restoreGeneration)
+                return;
+            this.enter(() => this.restoreWindowsForOutputs(true));
+        }, 1700);
+        this.control.onSurfaceUpdate(this);
+    }
+    restoreWindowsForOutputs(isFinalPass) {
+        const realScreens = this.getRealScreens();
+        if (realScreens.length === 0)
+            return;
+        const outputByName = {};
+        for (let i = 0; i < realScreens.length; i++) {
+            outputByName[realScreens[i].name] = realScreens[i];
+        }
+        const desktopById = {};
+        if (this.workspace.desktops) {
+            for (let i = 0; i < this.workspace.desktops.length; i++) {
+                const d = this.workspace.desktops[i];
+                if (d && d.id)
+                    desktopById[d.id] = d;
+            }
+        }
+        let movedAny = false;
+        this._restoringScreens = true;
+        try {
+            if (!isFinalPass && typeof this.workspace.setCurrentDesktopForScreen === "function") {
+                this._pendingReconnectedOutputs.forEach((outputName) => {
+                    const output = outputByName[outputName];
+                    const savedDesktopId = this._preferredOutputDesktop.get(outputName);
+                    const savedDesktop = savedDesktopId ? desktopById[savedDesktopId] : null;
+                    if (output && savedDesktop) {
+                        const cur = getDesktopForOutput(this.workspace, output);
+                        if (!cur || cur.id !== savedDesktop.id) {
+                            this.workspace.setCurrentDesktopForScreen(savedDesktop, output);
+                            movedAny = true;
+                        }
+                    }
+                });
+            }
+            const clients = this.workspace.stackingOrder;
+            for (let i = 0; i < clients.length; i++) {
+                const client = clients[i];
+                if (!isTrackableScreenClient(client))
+                    continue;
+                if (client.move || client.resize)
+                    continue;
+                const id = KWinWindow.generateID(client);
+                const pref = this._preferredScreen.get(id);
+                if (!pref || !this._pendingRestoreOutputs.has(pref.outputName))
+                    continue;
+                const targetOutput = outputByName[pref.outputName];
+                if (!targetOutput)
+                    continue;
+                if (client.moveableAcrossScreens !== false &&
+                    (!client.output || client.output.name !== targetOutput.name)) {
+                    this.workspace.sendClientToScreen(client, targetOutput);
+                    movedAny = true;
+                }
+                if (pref.onAllDesktops) {
+                    if (!client.onAllDesktops) {
+                        client.onAllDesktops = true;
+                        movedAny = true;
+                    }
+                }
+                else if (pref.desktopIds && pref.desktopIds.length > 0) {
+                    const curIds = (client.desktops || []).map((d) => d.id);
+                    const sameDesktops = curIds.length === pref.desktopIds.length &&
+                        pref.desktopIds.every((did, idx) => curIds[idx] === did);
+                    if (!sameDesktops) {
+                        const targetDesktops = [];
+                        for (let j = 0; j < pref.desktopIds.length; j++) {
+                            if (desktopById[pref.desktopIds[j]])
+                                targetDesktops.push(desktopById[pref.desktopIds[j]]);
+                        }
+                        if (targetDesktops.length > 0) {
+                            client.desktops = targetDesktops;
+                            movedAny = true;
+                        }
+                    }
+                }
+            }
+            if (isFinalPass) {
+                for (let i = 0; i < realScreens.length; i++) {
+                    this._pendingRestoreOutputs.delete(realScreens[i].name);
+                    this._pendingReconnectedOutputs.delete(realScreens[i].name);
+                }
+            }
+        }
+        finally {
+            this._restoringScreens = false;
+        }
+        if (movedAny) {
+            this.control.onSurfaceUpdate(this);
+            KWinSetTimeout(() => {
+                if (typeof this.workspace === "undefined")
+                    return;
+                this.enter(() => this.control.onSurfaceUpdate(this));
+            }, 180);
         }
     }
     addWindow(client) {
@@ -1524,10 +1791,12 @@ class KWinDriver {
     bindEvents() {
         this.connect(this.workspace.screensChanged, () => {
             LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.screensChanged, "eventFired");
-            this.control.onSurfaceUpdate(this);
+            this.onScreensChanged();
         });
         this.connect(this.workspace.virtualScreenGeometryChanged, () => {
             LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.virtualScreenGeometryChanged, "eventFired");
+            if (this.getRealScreens().length === 0)
+                return;
             this.control.onSurfaceUpdate(this);
         });
         this.connect(this.workspace.currentActivityChanged, (activityId) => {
@@ -1536,12 +1805,17 @@ class KWinDriver {
         });
         this.connect(this.workspace.currentDesktopChanged, (virtualDesktop) => {
             LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.currentDesktopChanged, "eventFired", `Virtual Desktop. name:${virtualDesktop ? virtualDesktop.name : ""}, id:${virtualDesktop ? virtualDesktop.id : ""}`);
+            if (this.getRealScreens().length === 0)
+                return;
+            if (!this._restoringScreens && Date.now() - this._lastScreensChangedAt >= 2500)
+                this.recordOutputDesktops();
             this.control.onSurfaceUpdate(this);
         });
         this.connect(this.workspace.windowAdded, (client) => {
             if (!client)
                 return;
             LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.windowAdded, "eventFired", `window: caption:${client.caption} internalID:${client.internalId}`, { winClass: [`${client.resourceClass}`] });
+            this.trackWindowScreen(client);
             const window = this.addWindow(client);
             if (client.active && window !== null)
                 this.control.onWindowFocused(this, window);
@@ -1558,6 +1832,9 @@ class KWinDriver {
             if (!client)
                 return;
             LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.windowRemoved, "eventFired", `window: caption:${client.caption} internalID:${client.internalId}`, { winClass: [`${client.resourceClass}`] });
+            const removedId = KWinWindow.generateID(client);
+            this._preferredScreen.delete(removedId);
+            this._trackedScreenClients.delete(removedId);
             const window = this.windowMap.get(client);
             if (window) {
                 this.control.onWindowRemoved(this, window);
@@ -1622,6 +1899,10 @@ class KWinDriver {
                     this.control.onWindowMoveStart(window);
                 }
                 else {
+                    const id = KWinWindow.generateID(client);
+                    const prev = this._preferredScreen.get(id);
+                    if (!prev || (client.output && prev.outputName === client.output.name) || this.isRealScreenConnected(prev.outputName))
+                        this.recordWindowPlacement(client, true);
                     this.control.onWindowMoveOver(this, window);
                 }
             }
@@ -1634,6 +1915,8 @@ class KWinDriver {
             }
         });
         this.connect(client.outputChanged, () => {
+            if (isPlaceholderOutput(client.output))
+                return;
             LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.outputChanged, "eventFired", `window: caption:${client.caption} internalID:${client.internalId} output: ${client.output.name}`, { winClass: [`${client.resourceClass}`] });
             this.control.onWindowChanged(this, window, "screen=" + client.output.name);
         });
@@ -1708,7 +1991,8 @@ class KWinSurface {
     constructor(output, activity, desktop, workspace) {
         this.id = KWinSurface.generateId(output.name, activity, desktop.id);
         this.ignore =
-            KWINCONFIG.ignoreActivity.indexOf(activity) >= 0 ||
+            isPlaceholderOutput(output) ||
+                KWINCONFIG.ignoreActivity.indexOf(activity) >= 0 ||
                 KWINCONFIG.ignoreScreen.indexOf(output.name) >= 0 ||
                 KWINCONFIG.ignoreVDesktop.indexOf(desktop.name) >= 0;
         this.workingArea = toRect(workspace.clientArea(0, output, desktop));
@@ -1825,6 +2109,8 @@ class KWinWindow {
     commit(geometry, noBorder, windowLayer) {
         LOG === null || LOG === void 0 ? void 0 : LOG.send(LogModules.window, "KwinWindow#commit", `geometry:${geometry}, noBorder:${noBorder}, windowLayer:${windowLayer}`);
         if (this.window.move || this.window.resize)
+            return;
+        if (isPlaceholderOutput(this.window.output))
             return;
         if (noBorder !== undefined) {
             if (!this.noBorderManaged && noBorder)
